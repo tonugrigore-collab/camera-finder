@@ -9,15 +9,20 @@ import java.net.NetworkInterface
 import java.nio.charset.StandardCharsets
 
 /**
- * Active multi-protocol discovery: ONVIF WS-Discovery, Hikvision SADP, Dahua DHIP + DVRIP, Xiongmai/Sofia.
- * The probes are multicast/broadcast at layer 2, so cameras reply even when their IP is in a different range
- * than the tester — that's how an "unreachable" camera on the switch still shows up.
+ * Active multi-protocol discovery: ONVIF WS-Discovery, Hikvision SADP, Dahua DHIP + DVRIP, Xiongmai/Sofia,
+ * mDNS/Bonjour and SSDP/UPnP. The probes are multicast/broadcast at layer 2, so cameras reply even when their
+ * IP is in a different range than the tester — that's how an "unreachable" camera on the switch still shows up.
+ *
+ * mDNS + SSDP are what catch a brand-new, unconfigured camera (e.g. an Axis straight out of the box): it sits
+ * on a 169.254 link-local address and stays quiet to ONVIF until its password is set, but still answers
+ * Bonjour/UPnP — and the reply's source address is the camera itself.
  *
  * The Activity must hold a WifiManager.MulticastLock while this runs (so Wi-Fi delivers broadcast/multicast).
  */
 object Discovery {
-    private const val MCAST_WS = "239.255.255.250"      // ONVIF 3702, SADP 37020
+    private const val MCAST_WS = "239.255.255.250"      // ONVIF 3702, SADP 37020, SSDP 1900
     private const val MCAST_DAHUA = "239.255.255.251"   // DHIP 37810
+    private const val MCAST_MDNS = "224.0.0.251"        // mDNS / Bonjour 5353
 
     // ---- probe builders ----
     fun buildOnvifProbe(): ByteArray {
@@ -62,6 +67,33 @@ object Discovery {
         b[off + 2] = ((v ushr 16) and 0xFF).toByte(); b[off + 3] = ((v ushr 24) and 0xFF).toByte()
     }
 
+    // mDNS/Bonjour query: a few camera-relevant service types plus the meta-query that makes every Bonjour
+    // responder answer. The QU bit (top bit of QCLASS) also asks devices to unicast the reply to our source
+    // port, so we catch it even without binding :5353.
+    fun buildMdnsProbe(): ByteArray {
+        val svcs = listOf("_axis-video._tcp.local", "_rtsp._tcp.local", "_http._tcp.local", "_services._dns-sd._udp.local")
+        val b = ArrayList<Byte>()
+        fun add(vararg xs: Int) { for (x in xs) b.add(x.toByte()) }
+        add(0, 0, 0, 0, 0, svcs.size, 0, 0, 0, 0, 0, 0)   // ID, flags, QDCOUNT, AN/NS/AR
+        for (s in svcs) {
+            for (label in s.split('.')) {
+                if (label.isEmpty()) continue
+                b.add(label.length.toByte())
+                for (c in label) b.add(c.code.toByte())
+            }
+            add(0, 0, 12, 0x80, 0x01)   // end-of-name, QTYPE=PTR, QCLASS=IN|QU
+        }
+        return b.toByteArray()
+    }
+
+    // SSDP / UPnP M-SEARCH. Devices answer by unicast to our source port, so no :1900 bind is needed.
+    fun buildSsdpProbe(): ByteArray =
+        ("M-SEARCH * HTTP/1.1\r\n" +
+         "HOST: 239.255.255.250:1900\r\n" +
+         "MAN: \"ssdp:discover\"\r\n" +
+         "MX: 2\r\n" +
+         "ST: ssdp:all\r\n\r\n").toByteArray(StandardCharsets.US_ASCII)
+
     // ---- scan engine ----
     fun scanAll(nics: List<LocalNic>, seconds: Int, onFound: (Device) -> Unit, log: (String) -> Unit) {
         val deadline = System.currentTimeMillis() + seconds * 1000L
@@ -78,7 +110,7 @@ object Discovery {
                         s.receive(pkt)
                         if (pkt.length <= 0) continue
                         val data = buf.copyOf(pkt.length)
-                        val d = parseDatagram(data, pkt.address?.hostAddress ?: "")
+                        val d = parseDatagram(data, pkt.address?.hostAddress ?: "", pkt.port)
                         if (d != null && d.ip.isNotEmpty()) onFound(d)
                     } catch (_: java.net.SocketTimeoutException) {
                     } catch (_: Exception) {}
@@ -92,7 +124,8 @@ object Discovery {
         val dhip = makeMulticast(37810, MCAST_DAHUA, nics, log)
         val dvrip = makeBroadcast(5050, log)
         val xm = makeBroadcast(34569, log)
-        for (s in listOf(sadp, dhip, dvrip, xm)) if (s != null) { sockets.add(s); spawnReader(s) }
+        val mdns = makeMulticast(5353, MCAST_MDNS, nics, log)   // Bonjour replies come back to :5353
+        for (s in listOf(sadp, dhip, dvrip, xm, mdns)) if (s != null) { sockets.add(s); spawnReader(s) }
 
         // Per-NIC ephemeral sender/receiver (ONVIF + unicast replies to the source port).
         val senders = ArrayList<DatagramSocket>()
@@ -108,6 +141,7 @@ object Discovery {
 
         val onvif = buildOnvifProbe(); val sadpP = buildSadpProbe()
         val dhipP = buildDahuaDhipProbe(); val dvripP = buildDahuaDvripProbe(); val xmP = buildXiongmaiProbe()
+        val mdnsP = buildMdnsProbe(); val ssdpP = buildSsdpProbe()
 
         fun send(s: DatagramSocket?, data: ByteArray, ip: String, port: Int) {
             if (s == null) return
@@ -127,11 +161,14 @@ object Discovery {
                     send(s, dvripP, bc, 5050)
                     send(s, xmP, "255.255.255.255", 34569)
                     send(s, xmP, bc, 34569)
+                    send(s, mdnsP, MCAST_MDNS, 5353)    // Bonjour (catches unconfigured Axis etc.)
+                    send(s, ssdpP, MCAST_WS, 1900)      // SSDP / UPnP M-SEARCH
                 }
             }
             send(sadp, sadpP, MCAST_WS, 37020)
             send(dhip, dhipP, MCAST_DAHUA, 37810)
             send(dhip, dhipP, "255.255.255.255", 37810)
+            send(mdns, mdnsP, MCAST_MDNS, 5353)
         }
 
         log("sending probes on ${nics.size} interface(s)...")
@@ -168,8 +205,17 @@ object Discovery {
     }
 
     // ---- datagram parsing (auto-detect by content) ----
-    fun parseDatagram(data: ByteArray, fromIp: String): Device? {
+    fun parseDatagram(data: ByteArray, fromIp: String, fromPort: Int = -1): Device? {
         try {
+            // mDNS/Bonjour replies arrive from port 5353; SSDP/UPnP replies from port 1900. The responder's
+            // source address IS the camera, so these surface a device even when nothing else answers.
+            if (fromPort == 5353) return parseMdns(data, fromIp)
+            if (fromPort == 1900) return parseSsdp(String(data, StandardCharsets.US_ASCII), fromIp)
+            if (data.size > 12 && data[0] == 'H'.code.toByte() && data[1] == 'T'.code.toByte() &&
+                data[2] == 'T'.code.toByte() && data[3] == 'P'.code.toByte()) {
+                val t = String(data, StandardCharsets.US_ASCII)   // SSDP reply from a non-standard source port
+                if (t.contains("USN:", true) || t.contains("\nST:", true)) return parseSsdp(t, fromIp)
+            }
             if (data.isNotEmpty() && (data[0] == '<'.code.toByte() || looksText(data))) {
                 val xml = String(data, StandardCharsets.UTF_8)
                 if (xml.contains("XAddrs", true) || xml.contains("ProbeMatches", true)) return parseOnvif(xml, fromIp)
@@ -262,6 +308,60 @@ object Discovery {
         d.mask = hexToIp(jsonStr(js, "Submask")); d.gateway = hexToIp(jsonStr(js, "GateWay"))
         d.name = jsonStr(js, "HostName")
         return d
+    }
+
+    // mDNS/Bonjour reply: the camera is the source address. Read the printable DNS labels for a brand hint
+    // and a hostname (e.g. "axis-b8a44f1c2d3e.local"); fingerprinting fills in the rest afterwards.
+    private fun parseMdns(data: ByteArray, fromIp: String): Device? {
+        val ascii = asciiOf(data)
+        if (!ascii.contains("local", true)) return null          // not an mDNS record
+        val d = Device(); d.source = "mDNS"; d.ip = fromIp
+        d.brand = brandFromHint(ascii.lowercase())
+        Regex("([A-Za-z0-9][A-Za-z0-9\\-]{1,62})\\.local", RegexOption.IGNORE_CASE).find(ascii)?.let {
+            val host = it.groupValues[1]
+            if (!host.startsWith("_")) d.name = host             // skip service labels like _http
+        }
+        return d
+    }
+
+    // SSDP / UPnP reply (M-SEARCH response or NOTIFY). Prefer the IP in the LOCATION URL, else the source.
+    private fun parseSsdp(t: String, fromIp: String): Device {
+        val d = Device(); d.source = "SSDP"; d.ip = fromIp
+        Regex("LOCATION:\\s*https?://([0-9]{1,3}(?:\\.[0-9]{1,3}){3})", RegexOption.IGNORE_CASE).find(t)
+            ?.let { d.ip = it.groupValues[1] }
+        val hint = (headerVal(t, "SERVER") + " " + headerVal(t, "ST") + " " + headerVal(t, "USN")).lowercase()
+        d.brand = brandFromHint(hint)
+        return d
+    }
+
+    // Name a maker from any text hint (mDNS labels, SSDP headers). Only unambiguous camera brands.
+    private fun brandFromHint(low: String): String {
+        if (low.isEmpty()) return ""
+        return when {
+            low.contains("axis") -> "Axis"
+            low.contains("hikvision") -> "Hikvision"
+            low.contains("dahua") -> "Dahua"
+            low.contains("hanwha") || low.contains("wisenet") -> "Hanwha"
+            low.contains("bosch") -> "Bosch"
+            low.contains("vivotek") -> "Vivotek"
+            low.contains("honeywell") -> "Honeywell"
+            low.contains("avigilon") -> "Avigilon"
+            low.contains("amcrest") -> "Amcrest"
+            low.contains("reolink") -> "Reolink"
+            low.contains("uniview") -> "Uniview"
+            low.contains("mobotix") -> "Mobotix"
+            else -> ""
+        }
+    }
+
+    private fun headerVal(http: String, name: String): String =
+        Regex("^$name\\s*:\\s*(.*)$", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+            .find(http)?.groupValues?.get(1)?.trim() ?: ""
+
+    private fun asciiOf(d: ByteArray): String {
+        val sb = StringBuilder(d.size)
+        for (b in d) { val v = b.toInt() and 0xFF; sb.append(if (v in 32..126) v.toChar() else ' ') }
+        return sb.toString()
     }
 
     // ---- helpers ----

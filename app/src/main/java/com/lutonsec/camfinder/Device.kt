@@ -17,8 +17,11 @@ class Device {
     var source = ""      // ONVIF / SADP / Dahua / DVRIP / Xiongmai / ARP
     var type = ""        // Camera / Printer / Switch-Router / PC / NAS — from fingerprinting
 
+    // Identity is the IP: every kept device has one, and it stays constant as later passes fill in the MAC —
+    // so a camera first seen MAC-less (ONVIF, mDNS, SSDP) and later MAC-resolved updates its existing row
+    // instead of spawning a duplicate.
     val key: String
-        get() = if (mac.isNotEmpty()) "M:" + mac.uppercase() else "I:$ip"
+        get() = if (ip.isNotEmpty()) "I:$ip" else "M:" + mac.uppercase()
 
     fun mergeFrom(o: Device) {
         if (ip.isEmpty()) ip = o.ip

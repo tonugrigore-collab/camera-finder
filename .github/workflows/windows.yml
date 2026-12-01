@@ -46,9 +46,9 @@ jobs:
       - name: Run tests
         shell: pwsh
         run: |
-          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap' | ForEach-Object { "windows\src\$_.cs" }
+          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap','Admin','MacChanger','Protocols' | ForEach-Object { "windows\src\$_.cs" }
           & $env:CSC /nologo /target:exe /out:out\tests.exe /resource:windows\src\oui.txt.gz,oui `
-            /r:System.dll /r:System.Core.dll /r:System.Xml.dll $t windows\test\Tests.cs
+            /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Windows.Forms.dll /r:System.Management.dll $t windows\test\Tests.cs
           if ($LASTEXITCODE -ne 0) { throw "test compile failed" }
           & out\tests.exe | Tee-Object -FilePath out\tests.txt
           if ((Get-Content out\tests.txt -Raw) -match 'FAIL') { throw "tests failed" }

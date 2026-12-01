@@ -110,26 +110,47 @@ namespace CamFinder
         {
             private uint _ctx;
             private bool _active;
+            private bool _viaHelper;      // added by the elevated helper (app not running as admin)
             public IPAddress Address { get; private set; }
             public string Error { get; private set; }
 
             private TempIp() { }
 
+            /// <summary>Add the temp IP. Needs admin: done directly when the app is elevated, otherwise through the
+            /// on-demand admin helper (Windows asks once per session).</summary>
             public static TempIp Add(LocalNic nic, IPAddress address, IPAddress mask)
             {
                 var t = new TempIp { Address = address };
                 try
                 {
-                    uint ctx, inst;
-                    uint rc = Native.AddIPAddress(NetUtil.IpToUint(address), NetUtil.IpToUint(mask),
-                                                  (uint)nic.Index, out ctx, out inst);
-                    if (rc == Native.NO_ERROR) { t._ctx = ctx; t._active = true; }
-                    else if (rc == Native.ERROR_DUP_DOMAINNAME) { t.Error = "That IP is already on the adapter."; }
-                    else if (rc == Native.ERROR_INVALID_HANDLE) { t.Error = "Run the app as Administrator to add a temporary IP."; }
-                    else { t.Error = "AddIPAddress failed (code " + rc + ")."; }
+                    if (Admin.IsElevated)
+                    {
+                        uint ctx; int code; string msg;
+                        if (AddDirect(nic.Index, address, mask, out ctx, out code, out msg)) { t._ctx = ctx; t._active = true; }
+                        else t.Error = msg;
+                    }
+                    else
+                    {
+                        var r = Admin.Call("ADDIP", nic.Index.ToString(), address.ToString(), mask.ToString());
+                        if (r[0] == "OK") { t._ctx = uint.Parse(r[1]); t._active = true; t._viaHelper = true; }
+                        else t.Error = r[r.Length - 1];
+                    }
                 }
                 catch (Exception ex) { t.Error = ex.Message; }
                 return t;
+            }
+
+            /// <summary>The raw AddIPAddress call (process must be elevated). Used directly and by the helper.</summary>
+            internal static bool AddDirect(int ifIndex, IPAddress address, IPAddress mask, out uint ctx, out int code, out string message)
+            {
+                uint inst;
+                uint rc = Native.AddIPAddress(NetUtil.IpToUint(address), NetUtil.IpToUint(mask), (uint)ifIndex, out ctx, out inst);
+                code = (int)rc;
+                if (rc == Native.NO_ERROR) { message = ""; return true; }
+                if (rc == Native.ERROR_DUP_DOMAINNAME) message = "That IP is already on the adapter.";
+                else if (rc == Native.ERROR_INVALID_HANDLE) message = "Needs administrator rights to add a temporary IP.";
+                else message = "AddIPAddress failed (code " + rc + ").";
+                return false;
             }
 
             public bool Ok { get { return _active; } }
@@ -138,7 +159,12 @@ namespace CamFinder
             {
                 if (_active)
                 {
-                    try { Native.DeleteIPAddress(_ctx); } catch { }
+                    try
+                    {
+                        if (_viaHelper) Admin.Call("DELIP", _ctx.ToString());
+                        else Native.DeleteIPAddress(_ctx);
+                    }
+                    catch { }
                     _active = false;
                 }
             }

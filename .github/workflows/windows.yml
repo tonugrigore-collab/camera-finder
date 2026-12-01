@@ -53,6 +53,23 @@ jobs:
           & out\tests.exe | Tee-Object -FilePath out\tests.txt
           if ((Get-Content out\tests.txt -Raw) -match 'FAIL') { throw "tests failed" }
 
+      - name: Admin helper test (real temporary IP through the helper) + app start smoke test
+        shell: pwsh
+        run: |
+          $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
+          & $env:CSC /nologo /target:exe /main:HelperTest /out:out\helpertest.exe /resource:windows\src\oui.txt.gz,oui `
+            /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll `
+            $src windows\test\HelperTest.cs
+          if ($LASTEXITCODE -ne 0) { throw "helper test compile failed" }
+          & out\helpertest.exe | Tee-Object -FilePath out\helpertest.txt
+          if ($LASTEXITCODE -ne 0) { throw "helper test failed" }
+          # the app itself must start (and stay up) without admin rights being forced
+          $p = Start-Process out\CameraFinder.exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { throw "CameraFinder.exe exited right after start (code $($p.ExitCode))" }
+          Write-Host "CameraFinder.exe started OK (pid $($p.Id))"
+          Stop-Process -Id $p.Id -Force
+
       - name: Build classic installer (CameraFinderSetup.exe)
         shell: pwsh
         run: |
@@ -144,6 +161,7 @@ jobs:
           Copy-Item out\store\*.msix $d\
           Compress-Archive -Path out\test\* -DestinationPath "$d\CameraFinder-Store-test-install.zip" -Force
           Copy-Item out\tests.txt $d\
+          Copy-Item out\helpertest.txt $d\
           if (Test-Path out\wack-report.xml) { Copy-Item out\wack-report.xml $d\ }
           "$env:APPVER  $env:GITHUB_SHA" | Set-Content "$d\BUILD.txt"
           Set-Location $d

@@ -14,7 +14,7 @@ namespace CamFinder
     {
         private ComboBox _nic;
         private TextBox _user, _pass, _port;
-        public const string Version = "v2.6.1 (2026-12-01)";   // bump each build so you can tell versions apart
+        public const string Version = "v2.7 (2026-12-01)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -34,31 +34,19 @@ namespace CamFinder
         private volatile bool _cancel;
 
         [STAThread]
-        static void Main()
+        static int Main(string[] args)
         {
-            // Auto-elevate: if not already admin, relaunch elevated so you never have to right-click "Run as administrator".
-            // Windows shows the Yes/No prompt itself; click Yes. If you click No, the app still opens (admin-only features limited).
-            if (!IsAdmin() && RelaunchAsAdmin()) return;
+            // Elevated helper mode: started by the app itself (Windows asks once) to do admin-only network changes.
+            if (args.Length == 3 && args[0] == Admin.HelperArg)
+            {
+                int parent;
+                return int.TryParse(args[2], out parent) ? Admin.RunHelper(args[1], parent) : 1;
+            }
+            // The app runs as a normal user; features that need admin rights ask for them when used (see Admin).
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
-        }
-
-        static bool IsAdmin()
-        {
-            try { using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
-            catch { return false; }
-        }
-
-        static bool RelaunchAsAdmin()
-        {
-            try
-            {
-                var psi = new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.CurrentDirectory };
-                Process.Start(psi);
-                return true;    // elevated copy launched — close this non-elevated one
-            }
-            catch { return false; }   // user clicked No on the prompt (or it failed) — carry on without admin
+            return 0;
         }
 
         public MainForm()
@@ -481,7 +469,7 @@ namespace CamFinder
             _browserTempNets.Clear();
         }
 
-        protected override void OnFormClosing(FormClosingEventArgs e) { DropBrowserTemps(); base.OnFormClosing(e); }
+        protected override void OnFormClosing(FormClosingEventArgs e) { DropBrowserTemps(); Admin.Shutdown(); base.OnFormClosing(e); }
 
         // Port for Open in Browser: the Web-port box if it holds a valid number, else the device's detected port.
         private int EffectivePort(Device d)

@@ -34,7 +34,7 @@ namespace CamFinder
                 _sock.EnableBroadcast = true;
                 _sock.Bind(new IPEndPoint(IPAddress.Any, 67));
             }
-            catch (Exception ex) { _log("DHCP couldn't open port 67: " + ex.Message + " (run as admin; close other DHCP tools)"); return false; }
+            catch (Exception ex) { _log("DHCP couldn't open port 67: " + ex.Message + " (another DHCP server or tool may be using it — close it and try again)"); return false; }
             _running = true;
             _thread = new Thread(Loop) { IsBackground = true };
             _thread.Start();

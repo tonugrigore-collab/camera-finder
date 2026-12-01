@@ -251,16 +251,20 @@ namespace CamFinder
                     // Try several host numbers — a just-released address is still settling on reopen, so never reuse the
                     // same one. A different source IP each time also sidesteps cameras that allow only one client.
                     int[] hosts = { 221, 222, 223, 224, 231, 232, 233, 199, 188, 177, 166, 155 };
+                    string why = "";
                     foreach (int h in hosts)
                     {
                         if (!_run) return;
                         if (h == cb[3]) continue;
                         var tip = Arp.TempIp.Add(_nic, new IPAddress(new byte[] { cb[0], cb[1], cb[2], (byte)h }), mask);
                         if (tip.Ok) { _temp = tip; break; }
+                        why = tip.Error ?? "";
+                        if (why.IndexOf("permission", StringComparison.OrdinalIgnoreCase) >= 0) break;   // user said No — don't keep asking
                     }
                     if (_temp == null || !_temp.Ok)
                     {
-                        Status("Camera is on another subnet. Run the app as administrator so I can add a temporary IP — or put your PC in the camera's range.");
+                        Status("Camera is on another subnet and a temporary IP couldn't be added" + (why.Length > 0 ? " (" + why + ")" : "") +
+                               ". Allow the admin prompt, or put your PC in the camera's range.");
                         return;
                     }
                     Status("Camera is on another subnet — added temporary IP " + _temp.Address + " to reach it. Connecting…");

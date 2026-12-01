@@ -35,22 +35,23 @@
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Camera Finder" />
       </uap:VisualElements>
-      <Extensions>
-        <!-- Let camera discovery replies and the built-in DHCP server through Windows Firewall without a prompt. -->
-        <desktop2:Extension Category="windows.firewallRules">
-          <desktop2:FirewallRules Executable="CameraFinder.exe">
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="67" LocalPortMax="67" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="3702" LocalPortMax="3702" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5050" LocalPortMax="5050" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5353" LocalPortMax="5353" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="34569" LocalPortMax="34569" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37020" LocalPortMax="37020" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37810" LocalPortMax="37810" />
-          </desktop2:FirewallRules>
-        </desktop2:Extension>
-      </Extensions>
     </Application>
   </Applications>
+
+  <Extensions>
+    <!-- Let camera discovery replies and the built-in DHCP server through Windows Firewall without a prompt. -->
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="CameraFinder.exe">
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="67" LocalPortMax="67" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="3702" LocalPortMax="3702" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5050" LocalPortMax="5050" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5353" LocalPortMax="5353" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="34569" LocalPortMax="34569" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37020" LocalPortMax="37020" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37810" LocalPortMax="37810" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />

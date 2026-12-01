@@ -72,7 +72,10 @@ object Http {
 
     /** GET a binary body (e.g. a JPEG snapshot), handling one 401 Digest/Basic challenge.
      *  Returns null unless the camera answers 200 with something that isn't text/html/multipart. */
-    fun getBytes(urlStr: String, user: String, pass: String, timeout: Int): ByteArray? {
+    fun getBytes(urlStr: String, user: String, pass: String, timeout: Int): ByteArray? = fetchBytes(urlStr, user, pass, timeout).second
+
+    /** Like getBytes, but also returns the final HTTP status (401 = password rejected, even after retry). */
+    fun fetchBytes(urlStr: String, user: String, pass: String, timeout: Int): Pair<Int, ByteArray?> {
         fun once(auth: String?): Triple<Int, ByteArray?, String?> {
             val c = URL(urlStr).openConnection() as HttpURLConnection
             if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
@@ -96,11 +99,11 @@ object Http {
                 wa.startsWith("Digest", true) -> buildDigest("GET", urlStr, user, pass, wa)
                 wa.startsWith("Basic", true) -> "Basic " + Base64.encodeToString("$user:$pass".toByteArray(), Base64.NO_WRAP)
                 else -> null
-            } ?: return null
+            } ?: return r.first to null
             r = once(auth)
         }
-        val b = r.second ?: return null
-        return if (b.size >= 128) b else null
+        val b = r.second ?: return r.first to null
+        return r.first to (if (b.size >= 128) b else null)
     }
 
     private fun buildDigest(method: String, urlStr: String, user: String, pass: String, challenge: String): String {
@@ -136,11 +139,22 @@ object Http {
 object Onvif {
     private fun serviceUrl(d: Device) = if (d.onvifXAddr.isNotEmpty()) d.onvifXAddr else "http://${d.ip}/onvif/device_service"
 
-    private fun header(user: String, pass: String): String {
+    /** SOAP call to any ONVIF service URL (device or media), signed with the camera's clock
+     *  (clockOffsetMs = camera time − phone time; a fresh camera often still thinks it's 1970). */
+    fun soap(url: String, user: String, pass: String, clockOffsetMs: Long, body: String): Pair<Int, String> {
+        val env = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><s:Envelope " +
+            "xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" " +
+            "xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" " +
+            "xmlns:trt=\"http://www.onvif.org/ver10/media/wsdl\" " +
+            "xmlns:tt=\"http://www.onvif.org/ver10/schema\">" + header(user, pass, clockOffsetMs) + "<s:Body>$body</s:Body></s:Envelope>"
+        return Http.send("POST", url, "", "", env.toByteArray(Charsets.UTF_8), "application/soap+xml; charset=utf-8", 6000)
+    }
+
+    private fun header(user: String, pass: String, clockOffsetMs: Long = 0L): String {
         if (user.isEmpty()) return ""
         val nonce = Http.randBytes(16)
         val created = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
-            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(System.currentTimeMillis() + clockOffsetMs))
         val createdB = created.toByteArray(Charsets.UTF_8)
         val passB = pass.toByteArray(Charsets.UTF_8)
         val digest = Http.sha1Base64(nonce + createdB + passB)

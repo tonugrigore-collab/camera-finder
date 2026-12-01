@@ -47,11 +47,12 @@ class MainActivity : AppCompatActivity() {
     private var pendingReport: java.io.File? = null
     private val saveCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> copyReportTo(uri) }
     private val saveHtml = registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> copyReportTo(uri) }
+    private val savePdf = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri -> copyReportTo(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "Camera Finder  v2.5"   // bump each build so you can tell versions apart
+        title = "Camera Finder  v2.6.1"   // bump each build so you can tell versions apart
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -107,14 +108,17 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { adapter.notifyDataSetChanged(); progress.visibility = View.VISIBLE; findButton.isEnabled = false }
         scanning = true
         setStatus("Scanning…")
+        val scanUser = u(); val scanPass = p()          // for the model / serial lookup
+        val deep = arpCheck.isChecked
 
         Thread {
             try {
                 Discovery.scanAll(nics, 5, { upsert(it) }, { })
-                if (arpCheck.isChecked) { setStatus("ARP sweep across all subnets…"); for (nic in nics) deepSweep(nic) }
+                if (deep) { setStatus("ARP sweep across all subnets…"); for (nic in nics) deepSweep(nic) }
                 resolveMissingMacs()
                 setStatus("Identifying devices…")
                 fingerprintPass()
+                if (scanPass.isNotEmpty()) { setStatus("Reading model / serial / heads…"); detailsPass(scanUser, scanPass, null) }
             } catch (_: Exception) {
             } finally {
                 scanning = false
@@ -180,6 +184,23 @@ class MainActivity : AppCompatActivity() {
         }
         pool.shutdown()
         try { pool.awaitTermination(60, TimeUnit.SECONDS) } catch (_: Exception) {}
+    }
+
+    // Password lookup: model, serial, number of heads and per-head picture addresses (Details.fill).
+    // Only camera-like devices are asked; a rejected password is never retried (account lock-out safety).
+    // Call from a background thread. Pass a list to limit it, or null for every camera found.
+    private fun detailsPass(user: String, pass: String, only: List<Device>?) {
+        val all = (only ?: synchronized(lock) { ordered.toList() }).filter { Details.looksLikeCamera(it) }
+        if (all.isEmpty()) return
+        val pool = Executors.newFixedThreadPool(6)
+        for (d in all) pool.execute {
+            try { Details.fill(d, user, pass) } catch (_: Exception) {}
+            runOnUiThread { adapter.notifyDataSetChanged() }
+        }
+        pool.shutdown()
+        try { pool.awaitTermination(3, TimeUnit.MINUTES) } catch (_: Exception) {}
+        val rejected = all.count { it.authFailedCreds == Details.creds(user, pass) }
+        if (rejected > 0) toast("Password rejected by $rejected camera(s) — not retried, to avoid locking the account.")
     }
 
     private fun isReachable(d: Device): Boolean {
@@ -400,13 +421,13 @@ class MainActivity : AppCompatActivity() {
 
         box.addView(header("Format"))
         val rg = RadioGroup(this)
-        val rCsv = RadioButton(this).apply { text = "CSV (opens in Excel)"; id = View.generateViewId() }
-        val rHtml = RadioButton(this).apply { text = "HTML report (print / PDF)"; id = View.generateViewId() }
-        rg.addView(rCsv); rg.addView(rHtml)
-        rg.check(if (Report.lastHtml) rHtml.id else rCsv.id)
+        val fmtButtons = listOf("PDF report", "CSV (opens in Excel)", "HTML page (web browser)").map {
+            RadioButton(this).apply { text = it; id = View.generateViewId() }.also { b -> rg.addView(b) }
+        }
+        rg.check(fmtButtons[Report.lastFormat.coerceIn(0, 2)].id)
         box.addView(rg)
         box.addView(TextView(this).apply {
-            text = "Snapshots use the User / Password above."; textSize = 12f; setPadding(0, dp(6), 0, dp(6))
+            text = "Model / serial / snapshots use the User / Password above."; textSize = 12f; setPadding(0, dp(6), 0, dp(6))
         })
 
         AlertDialog.Builder(this)
@@ -415,70 +436,78 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
                 for (i in colBoxes.indices) Report.colChecked[i] = colBoxes[i].isChecked
-                val html = rg.checkedRadioButtonId == rHtml.id
-                Report.lastHtml = html
+                val fmt = fmtButtons.indexOfFirst { it.id == rg.checkedRadioButtonId }.coerceAtLeast(0)
+                Report.lastFormat = fmt
                 val cols = Report.COLS.filterIndexed { i, _ -> colBoxes[i].isChecked }.toMutableList()
-                val snap = html && cols.contains(Report.SNAP)
-                if (!html) cols.remove(Report.SNAP)                       // a CSV is text only — no pictures
+                val snap = fmt != 1 && cols.contains(Report.SNAP)
+                if (fmt == 1) cols.remove(Report.SNAP)                    // a CSV is text only — no pictures
                 val devs = all.filterIndexed { i, _ -> devBoxes[i].isChecked }
                 when {
                     cols.isEmpty() -> toast("Pick at least one column.")
                     devs.isEmpty() -> toast("Pick at least one device.")
-                    else -> runExport(cols, devs, html, snap)
+                    else -> runExport(cols, devs, fmt, snap)
                 }
             }.show()
     }
 
-    private fun runExport(cols: List<String>, devs: List<Device>, html: Boolean, snap: Boolean) {
+    private fun runExport(cols: List<String>, devs: List<Device>, fmt: Int, snap: Boolean) {
         val user = u(); val pass = p()
         val sel = selectedNic()
-        val offNet = if (snap) devs.filter { !isReachable(it) } else emptyList()
+        val cams = devs.filter { Details.looksLikeCamera(it) }
+        val lookup = pass.isNotEmpty() && cams.isNotEmpty()
+        val offNet = if (snap || lookup) cams.filter { !isReachable(it) } else emptyList()
         exportButton.isEnabled = false
         progress.visibility = View.VISIBLE
-        setStatus(if (snap) "Grabbing pictures 0/${devs.size}…" else "Writing report…")
+        setStatus(when { lookup -> "Reading model / serial / heads…"; snap -> "Grabbing pictures…"; else -> "Writing report…" })
         Thread {
-            val snaps = java.util.concurrent.ConcurrentHashMap<String, String>()
-            if (snap) {
-                // Off-subnet cameras: borrow a temp IP for their range (root only), same as Open in browser.
-                if (sel != null && offNet.isNotEmpty() && Root.hasSu()) {
-                    for (d in offNet) {
-                        val prefix = if (d.mask.isNotEmpty()) NetUtil.prefixFromMask(d.mask) else 24
-                        val temp = pickTemp(d.ip, prefix)
-                        val have = synchronized(tempIps) { tempIps.any { it.second == temp } }
-                        if (!have && Root.addTempIp(sel.name, temp, prefix)) synchronized(tempIps) { tempIps.add(Triple(sel.name, temp, prefix)) }
-                    }
+            val snaps = java.util.concurrent.ConcurrentHashMap<String, List<String?>>()
+            // Off-subnet cameras: borrow a temp IP for their range (root only), same as Open in browser.
+            if (sel != null && offNet.isNotEmpty() && Root.hasSu()) {
+                for (d in offNet) {
+                    val prefix = if (d.mask.isNotEmpty()) NetUtil.prefixFromMask(d.mask) else 24
+                    val temp = pickTemp(d.ip, prefix)
+                    val have = synchronized(tempIps) { tempIps.any { it.second == temp } }
+                    if (!have && Root.addTempIp(sel.name, temp, prefix)) synchronized(tempIps) { tempIps.add(Triple(sel.name, temp, prefix)) }
                 }
+            }
+            if (lookup) detailsPass(user, pass, cams)
+            if (snap) {
+                setStatus("Grabbing pictures 0/${cams.size}…")
                 val done = java.util.concurrent.atomic.AtomicInteger()
                 val pool = Executors.newFixedThreadPool(4)
-                for (d in devs) pool.execute {
-                    try { Report.grabThumbBase64(d, user, pass)?.let { snaps[d.key] = it } } catch (_: Exception) {}
-                    setStatus("Grabbing pictures ${done.incrementAndGet()}/${devs.size}…")
+                for (d in cams) pool.execute {
+                    try { Report.grabThumbs(d, user, pass).let { if (it.isNotEmpty()) snaps[d.key] = it } } catch (_: Exception) {}
+                    setStatus("Grabbing pictures ${done.incrementAndGet()}/${cams.size}…")
                 }
                 pool.shutdown()
                 try { pool.awaitTermination(5, TimeUnit.MINUTES) } catch (_: Exception) {}
             }
             val file = try {
                 val dir = java.io.File(cacheDir, "reports").apply { mkdirs() }
-                val f = java.io.File(dir, Report.fileName(html))
-                if (html) f.writeText(Report.html(cols, devs, snaps), Charsets.UTF_8)
-                else f.writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +   // BOM so Excel reads UTF-8
-                                  Report.csv(cols, devs).toByteArray(Charsets.UTF_8))
+                val f = java.io.File(dir, Report.fileName(fmt))
+                when (fmt) {
+                    0 -> java.io.FileOutputStream(f).use { Report.writePdf(cols, devs, snaps, it) }
+                    1 -> f.writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +   // BOM so Excel reads UTF-8
+                                      Report.csv(cols, devs).toByteArray(Charsets.UTF_8))
+                    else -> f.writeText(Report.html(cols, devs, snaps), Charsets.UTF_8)
+                }
                 f
             } catch (_: Exception) { null }
             runOnUiThread {
                 exportButton.isEnabled = true
                 progress.visibility = View.GONE
+                adapter.notifyDataSetChanged()
                 if (file == null) { setStatus("Could not write the report."); return@runOnUiThread }
-                setStatus(if (snap) "Report ready — ${snaps.size} of ${devs.size} pictures." else "Report ready.")
-                reportReady(file, html)
+                setStatus(if (snap) "Report ready — pictures from ${snaps.size} of ${cams.size} cameras." else "Report ready.")
+                reportReady(file, fmt)
             }
         }.start()
     }
 
-    private fun reportReady(file: java.io.File, html: Boolean) {
+    private fun reportReady(file: java.io.File, fmt: Int) {
         pendingReport = file
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-        val mime = if (html) "text/html" else "text/csv"
+        val mime = when (fmt) { 0 -> "application/pdf"; 1 -> "text/csv"; else -> "text/html" }
         AlertDialog.Builder(this)
             .setTitle("Report ready")
             .setMessage(file.name)
@@ -491,11 +520,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 try { startActivity(Intent.createChooser(i, "Share report")) } catch (e: Exception) { toast(e.message ?: "Share failed") }
             }
-            .setNeutralButton("Save to…") { _, _ -> if (html) saveHtml.launch(file.name) else saveCsv.launch(file.name) }
+            .setNeutralButton("Save to…") { _, _ ->
+                when (fmt) { 0 -> savePdf.launch(file.name); 1 -> saveCsv.launch(file.name); else -> saveHtml.launch(file.name) }
+            }
             .setNegativeButton("Open") { _, _ ->
                 val i = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                 try { startActivity(i) } catch (_: Exception) {
-                    toast("No app here opens a ${if (html) "web page" else "CSV"} file — use Share or Save instead.")
+                    toast("No app here opens a ${when (fmt) { 0 -> "PDF"; 1 -> "CSV"; else -> "web page" }} file — use Share or Save instead.")
                 }
             }.show()
     }
@@ -538,7 +569,11 @@ class MainActivity : AppCompatActivity() {
             val brand = if (d.brand.isNotEmpty()) d.brand else "?"
             val typeStr = if (d.type.isNotEmpty() && d.type != "?") "  ·  ${d.type}" else ""
             t1.text = "${d.ip}    $brand$typeStr"
-            val bits = listOfNotNull(d.vendor.ifEmpty { null }, d.model.ifEmpty { null }, d.mac.ifEmpty { null }, d.source.ifEmpty { null })
+            val bits = listOfNotNull(d.vendor.ifEmpty { null }, d.model.ifEmpty { null },
+                if (d.heads > 1) "${d.heads} heads" else null,
+                if (d.serial.isNotEmpty()) "S/N ${d.serial}" else null,
+                d.mac.ifEmpty { null }, d.source.ifEmpty { null },
+                if (d.authFailedCreds.isNotEmpty() && d.authFailedCreds == d.detailsCreds) "wrong password" else null)
             t2.text = bits.joinToString("  ·  ")
             val reachable = isReachable(d)
             view.setBackgroundColor(when {

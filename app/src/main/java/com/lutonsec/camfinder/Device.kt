@@ -37,7 +37,20 @@ class Device {
             source = if (source.isEmpty()) o.source else "$source+${o.source}"
         if (brand.isEmpty()) brand = o.brand
         if (type.isEmpty()) type = o.type
+        if (o.heads > heads) heads = o.heads
+        if (snapshotUris.isEmpty() && o.snapshotUris.isNotEmpty()) snapshotUris = o.snapshotUris
+        if (streamUris.isEmpty() && o.streamUris.isNotEmpty()) streamUris = o.streamUris
     }
+
+    // Filled by the password lookup (Details.fill): number of video heads/channels and, per head, the
+    // camera-declared snapshot and RTSP addresses (ONVIF). Index 0 = head 1. Entries may be "".
+    @Volatile var heads = 0
+    @Volatile var snapshotUris: List<String> = emptyList()
+    @Volatile var streamUris: List<String> = emptyList()
+    // Credentials the camera rejected ("user\npass") — never retried (Hik/Dahua lock out after a few).
+    @Volatile var authFailedCreds = ""
+    // Credentials the lookup already ran with, so it isn't repeated needlessly.
+    @Volatile var detailsCreds = ""
 
     fun fillVendorFromMac() {
         if (mac.isNotEmpty()) {

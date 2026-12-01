@@ -12,7 +12,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -40,10 +42,16 @@ class MainActivity : AppCompatActivity() {
     private val tempIps = ArrayList<Triple<String, String, Int>>()   // iface, ip, prefix
     @Volatile private var scanning = false
 
+    // Export: the last report written, and "Save to…" pickers (CSV / HTML).
+    private lateinit var exportButton: Button
+    private var pendingReport: java.io.File? = null
+    private val saveCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> copyReportTo(uri) }
+    private val saveHtml = registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri -> copyReportTo(uri) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "Camera Finder  v2.4"   // bump each build so you can tell versions apart
+        title = "Camera Finder  v2.5"   // bump each build so you can tell versions apart
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -57,6 +65,8 @@ class MainActivity : AppCompatActivity() {
         deviceList.adapter = adapter
         deviceList.setOnItemClickListener { _, _, pos, _ -> showActions(ordered[pos]) }
         findButton.setOnClickListener { startScan() }
+        exportButton = findViewById(R.id.exportButton)
+        exportButton.setOnClickListener { showExport() }
 
         Thread { Oui.ensureLoaded(applicationContext) }.start()
         populateNics()
@@ -355,6 +365,148 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return sb.toString()
+    }
+
+    // ---- export report ----
+    private fun showExport() {
+        if (scanning) { toast("Wait for the scan to finish, then Export."); return }
+        val all = synchronized(lock) { ordered.toList() }.sortedBy { Report.ipSortKey(it.ip) }
+        if (all.isEmpty()) { toast("Nothing to export yet — run Find first."); return }
+
+        val pad = dp(16)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        fun header(t: String) = TextView(this).apply {
+            text = t; textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(12), 0, dp(2))
+        }
+
+        box.addView(header("Columns"))
+        val colBoxes = Report.COLS.mapIndexed { i, c ->
+            CheckBox(this).apply { text = c; isChecked = Report.colChecked[i] }.also { box.addView(it) }
+        }
+
+        box.addView(header("Devices"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val allBtn = Button(this).apply { text = "All" }
+        val noneBtn = Button(this).apply { text = "None" }
+        row.addView(allBtn); row.addView(noneBtn); box.addView(row)
+        val devBoxes = all.map { d ->
+            val b = if (d.brand.isNotEmpty()) d.brand else d.vendor
+            CheckBox(this).apply {
+                text = (d.ip + "   " + b + (if (d.model.isNotEmpty()) " " + d.model else "")).trim(); isChecked = true
+            }.also { box.addView(it) }
+        }
+        allBtn.setOnClickListener { devBoxes.forEach { it.isChecked = true } }
+        noneBtn.setOnClickListener { devBoxes.forEach { it.isChecked = false } }
+
+        box.addView(header("Format"))
+        val rg = RadioGroup(this)
+        val rCsv = RadioButton(this).apply { text = "CSV (opens in Excel)"; id = View.generateViewId() }
+        val rHtml = RadioButton(this).apply { text = "HTML report (print / PDF)"; id = View.generateViewId() }
+        rg.addView(rCsv); rg.addView(rHtml)
+        rg.check(if (Report.lastHtml) rHtml.id else rCsv.id)
+        box.addView(rg)
+        box.addView(TextView(this).apply {
+            text = "Snapshots use the User / Password above."; textSize = 12f; setPadding(0, dp(6), 0, dp(6))
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle("Export report")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Export") { _, _ ->
+                for (i in colBoxes.indices) Report.colChecked[i] = colBoxes[i].isChecked
+                val html = rg.checkedRadioButtonId == rHtml.id
+                Report.lastHtml = html
+                val cols = Report.COLS.filterIndexed { i, _ -> colBoxes[i].isChecked }.toMutableList()
+                val snap = html && cols.contains(Report.SNAP)
+                if (!html) cols.remove(Report.SNAP)                       // a CSV is text only — no pictures
+                val devs = all.filterIndexed { i, _ -> devBoxes[i].isChecked }
+                when {
+                    cols.isEmpty() -> toast("Pick at least one column.")
+                    devs.isEmpty() -> toast("Pick at least one device.")
+                    else -> runExport(cols, devs, html, snap)
+                }
+            }.show()
+    }
+
+    private fun runExport(cols: List<String>, devs: List<Device>, html: Boolean, snap: Boolean) {
+        val user = u(); val pass = p()
+        val sel = selectedNic()
+        val offNet = if (snap) devs.filter { !isReachable(it) } else emptyList()
+        exportButton.isEnabled = false
+        progress.visibility = View.VISIBLE
+        setStatus(if (snap) "Grabbing pictures 0/${devs.size}…" else "Writing report…")
+        Thread {
+            val snaps = java.util.concurrent.ConcurrentHashMap<String, String>()
+            if (snap) {
+                // Off-subnet cameras: borrow a temp IP for their range (root only), same as Open in browser.
+                if (sel != null && offNet.isNotEmpty() && Root.hasSu()) {
+                    for (d in offNet) {
+                        val prefix = if (d.mask.isNotEmpty()) NetUtil.prefixFromMask(d.mask) else 24
+                        val temp = pickTemp(d.ip, prefix)
+                        val have = synchronized(tempIps) { tempIps.any { it.second == temp } }
+                        if (!have && Root.addTempIp(sel.name, temp, prefix)) synchronized(tempIps) { tempIps.add(Triple(sel.name, temp, prefix)) }
+                    }
+                }
+                val done = java.util.concurrent.atomic.AtomicInteger()
+                val pool = Executors.newFixedThreadPool(4)
+                for (d in devs) pool.execute {
+                    try { Report.grabThumbBase64(d, user, pass)?.let { snaps[d.key] = it } } catch (_: Exception) {}
+                    setStatus("Grabbing pictures ${done.incrementAndGet()}/${devs.size}…")
+                }
+                pool.shutdown()
+                try { pool.awaitTermination(5, TimeUnit.MINUTES) } catch (_: Exception) {}
+            }
+            val file = try {
+                val dir = java.io.File(cacheDir, "reports").apply { mkdirs() }
+                val f = java.io.File(dir, Report.fileName(html))
+                if (html) f.writeText(Report.html(cols, devs, snaps), Charsets.UTF_8)
+                else f.writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +   // BOM so Excel reads UTF-8
+                                  Report.csv(cols, devs).toByteArray(Charsets.UTF_8))
+                f
+            } catch (_: Exception) { null }
+            runOnUiThread {
+                exportButton.isEnabled = true
+                progress.visibility = View.GONE
+                if (file == null) { setStatus("Could not write the report."); return@runOnUiThread }
+                setStatus(if (snap) "Report ready — ${snaps.size} of ${devs.size} pictures." else "Report ready.")
+                reportReady(file, html)
+            }
+        }.start()
+    }
+
+    private fun reportReady(file: java.io.File, html: Boolean) {
+        pendingReport = file
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val mime = if (html) "text/html" else "text/csv"
+        AlertDialog.Builder(this)
+            .setTitle("Report ready")
+            .setMessage(file.name)
+            .setPositiveButton("Share…") { _, _ ->
+                val i = Intent(Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Camera Finder report")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                try { startActivity(Intent.createChooser(i, "Share report")) } catch (e: Exception) { toast(e.message ?: "Share failed") }
+            }
+            .setNeutralButton("Save to…") { _, _ -> if (html) saveHtml.launch(file.name) else saveCsv.launch(file.name) }
+            .setNegativeButton("Open") { _, _ ->
+                val i = Intent(Intent.ACTION_VIEW).apply { setDataAndType(uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                try { startActivity(i) } catch (_: Exception) {
+                    toast("No app here opens a ${if (html) "web page" else "CSV"} file — use Share or Save instead.")
+                }
+            }.show()
+    }
+
+    private fun copyReportTo(uri: Uri?) {
+        val f = pendingReport ?: return
+        if (uri == null) return
+        try {
+            contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+            toast("Saved ${f.name}")
+        } catch (e: Exception) { toast("Save failed: ${e.message}") }
     }
 
     // ---- helpers ----

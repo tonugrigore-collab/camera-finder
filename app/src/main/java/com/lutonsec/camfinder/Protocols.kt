@@ -70,6 +70,39 @@ object Http {
         return r.code to r.text
     }
 
+    /** GET a binary body (e.g. a JPEG snapshot), handling one 401 Digest/Basic challenge.
+     *  Returns null unless the camera answers 200 with something that isn't text/html/multipart. */
+    fun getBytes(urlStr: String, user: String, pass: String, timeout: Int): ByteArray? {
+        fun once(auth: String?): Triple<Int, ByteArray?, String?> {
+            val c = URL(urlStr).openConnection() as HttpURLConnection
+            if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
+            c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
+            c.requestMethod = "GET"
+            c.setRequestProperty("User-Agent", "CameraFinder")
+            if (auth != null) c.setRequestProperty("Authorization", auth)
+            return try {
+                val code = c.responseCode
+                val wa = c.getHeaderField("WWW-Authenticate")
+                val ct = (c.contentType ?: "").lowercase()
+                val body = if (code == 200 && !ct.contains("text") && !ct.contains("html") && !ct.contains("multipart"))
+                    c.inputStream.use { it.readBytes() } else null
+                Triple(code, body, wa)
+            } catch (_: Exception) { Triple(-1, null, null) } finally { c.disconnect() }
+        }
+        var r = once(null)
+        if (r.first == 401 && user.isNotEmpty() && r.third != null) {
+            val wa = r.third!!
+            val auth = when {
+                wa.startsWith("Digest", true) -> buildDigest("GET", urlStr, user, pass, wa)
+                wa.startsWith("Basic", true) -> "Basic " + Base64.encodeToString("$user:$pass".toByteArray(), Base64.NO_WRAP)
+                else -> null
+            } ?: return null
+            r = once(auth)
+        }
+        val b = r.second ?: return null
+        return if (b.size >= 128) b else null
+    }
+
     private fun buildDigest(method: String, urlStr: String, user: String, pass: String, challenge: String): String {
         fun field(k: String) = Regex("$k\\s*=\\s*\"?([^\",]+)\"?", RegexOption.IGNORE_CASE).find(challenge)?.groupValues?.get(1) ?: ""
         val realm = field("realm"); val nonce = field("nonce"); val qop = field("qop"); val opaque = field("opaque")

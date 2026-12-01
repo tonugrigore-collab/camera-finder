@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -128,3 +130,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: build-reports, path: "out/*.txt\nout/*.xml", if-no-files-found: ignore }
+
+      - name: Publish outputs to the windows-dist branch (so they can be fetched over git)
+        if: success()
+        shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $d = Join-Path $env:RUNNER_TEMP 'windows-dist'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item out\CameraFinderSetup.exe $d\
+          Copy-Item out\store\*.msix $d\
+          Compress-Archive -Path out\test\* -DestinationPath "$d\CameraFinder-Store-test-install.zip" -Force
+          Copy-Item out\tests.txt $d\
+          if (Test-Path out\wack-report.xml) { Copy-Item out\wack-report.xml $d\ }
+          "$env:APPVER  $env:GITHUB_SHA" | Set-Content "$d\BUILD.txt"
+          Set-Location $d
+          git init -q; git checkout -q -b windows-dist
+          git add -A
+          git -c user.email=ci@local -c user.name=CI commit -q -m "Windows build $env:APPVER $env:GITHUB_SHA [skip ci]"
+          git push -q -f "https://x-access-token:$env:TOKEN@github.com/$env:REPO.git" windows-dist
+

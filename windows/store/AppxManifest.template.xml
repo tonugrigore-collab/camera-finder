@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Camera Finder — MSIX package manifest. __TOKENS__ are filled in by .github/workflows/windows.yml
+     from windows/store/identity.json and the app version in MainForm.cs. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop2 rescap">
+
+  <Identity Name="__NAME__" Publisher="__PUBLISHER__" Version="__VERSION__" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Camera Finder</DisplayName>
+    <PublisherDisplayName>__PUBDISPLAY__</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Find, identify and set up IP cameras of every brand on a network.</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="CameraFinder" Executable="CameraFinder.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Camera Finder"
+        Description="Find, identify and set up IP cameras of every brand on a network."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Camera Finder" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Let camera discovery replies and the built-in DHCP server through Windows Firewall without a prompt. -->
+        <desktop2:Extension Category="windows.firewallRules">
+          <desktop2:FirewallRules Executable="CameraFinder.exe">
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="67" LocalPortMax="67" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="3702" LocalPortMax="3702" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5050" LocalPortMax="5050" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="5353" LocalPortMax="5353" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="34569" LocalPortMax="34569" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37020" LocalPortMax="37020" />
+            <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="37810" LocalPortMax="37810" />
+          </desktop2:FirewallRules>
+        </desktop2:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!-- Admin rights for: temporary IP to reach off-subnet cameras, Clone IP/MAC, setting the PC's IP.
+         Restricted capability: needs Microsoft's approval for Store submission (justification sent in advance). -->
+    <rescap:Capability Name="allowElevation" />
+  </Capabilities>
+</Package>

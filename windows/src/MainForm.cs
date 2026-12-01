@@ -1,0 +1,1186 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace CamFinder
+{
+    public class MainForm : Form
+    {
+        private ComboBox _nic;
+        private TextBox _user, _pass, _port;
+        public const string Version = "v2.6.1 (2026-12-01)";   // bump each build so you can tell versions apart
+        private CheckBox _arp;
+        private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
+        private ListView _list;
+        private TextBox _log;
+        private ToolStripStatusLabel _status;
+        private readonly Dictionary<string, ListViewItem> _rows = new Dictionary<string, ListViewItem>();
+        private readonly Dictionary<string, Device> _devs = new Dictionary<string, Device>();
+        private readonly HashSet<string> _localIps = new HashSet<string>();
+        private readonly object _lock = new object();
+        // Temporary IPs added so the browser can reach off-subnet cameras. Kept for the whole
+        // session (one per subnet) so opening one camera no longer blocks opening the next; all
+        // of them are removed automatically when the app closes.
+        private readonly List<Arp.TempIp> _browserTemps = new List<Arp.TempIp>();
+        private readonly HashSet<string> _browserTempNets = new HashSet<string>();
+        private Thread _scanThread;
+        private volatile bool _scanning;
+        private volatile bool _cancel;
+
+        [STAThread]
+        static void Main()
+        {
+            // Auto-elevate: if not already admin, relaunch elevated so you never have to right-click "Run as administrator".
+            // Windows shows the Yes/No prompt itself; click Yes. If you click No, the app still opens (admin-only features limited).
+            if (!IsAdmin() && RelaunchAsAdmin()) return;
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm());
+        }
+
+        static bool IsAdmin()
+        {
+            try { using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
+            catch { return false; }
+        }
+
+        static bool RelaunchAsAdmin()
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.CurrentDirectory };
+                Process.Start(psi);
+                return true;    // elevated copy launched — close this non-elevated one
+            }
+            catch { return false; }   // user clicked No on the prompt (or it failed) — carry on without admin
+        }
+
+        public MainForm()
+        {
+            Text = "Camera Finder  " + Version + "  — all brands, one app";
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }   // the app's own icon in the title bar / taskbar
+            Width = 1330; Height = 600; StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(820, 480);
+            Font = new Font("Segoe UI", 9f);
+
+            var top = new Panel { Dock = DockStyle.Top, Height = 72, Padding = new Padding(8) };
+            // NOTE: top is added to the form AFTER _list (further below), so the Dock.Fill list does not
+            // render underneath it. Docked siblings are laid out highest-z-order first, so the Fill control
+            // must have the lowest z-order (be added first) to avoid overlapping the top bar.
+
+            var lblNic = new Label { Text = "Network adapter (the one on the camera switch):", AutoSize = true, Location = new Point(10, 6) };
+            _nic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(10, 24), Width = 360 };
+            top.Controls.Add(lblNic); top.Controls.Add(_nic);
+
+            var lblU = new Label { Text = "User", AutoSize = true, Location = new Point(390, 6) };
+            _user = new TextBox { Text = "admin", Location = new Point(390, 24), Width = 110 };
+            var lblP = new Label { Text = "Password", AutoSize = true, Location = new Point(510, 6) };
+            _pass = new TextBox { UseSystemPasswordChar = true, Location = new Point(510, 24), Width = 150 };
+            top.Controls.Add(lblU); top.Controls.Add(_user); top.Controls.Add(lblP); top.Controls.Add(_pass);
+
+            _arp = new CheckBox { Text = "Deep ARP sweep", Checked = true, AutoSize = true, Location = new Point(675, 26) };
+            top.Controls.Add(_arp);
+
+            _find = new Button { Text = "🔍  Find Cameras", Location = new Point(800, 18), Width = 130, Height = 34 };
+            _find.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            _find.Click += (s, e) => OnFind();
+            top.Controls.Add(_find);
+
+            // Editable web port used by "Open in Browser" — fills from the selected device, override for an NVR on a custom port.
+            var lblPort = new Label { Text = "Web port", AutoSize = true, Location = new Point(950, 6) };
+            _port = new TextBox { Location = new Point(950, 24), Width = 72 };
+            _port.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { OpenInBrowser(); e.SuppressKeyPress = true; } };
+            top.Controls.Add(lblPort); top.Controls.Add(_port);
+
+            var btnCheck = new Button { Text = "Check IP free…", Location = new Point(1035, 18), Width = 132, Height = 34 };
+            btnCheck.Click += (s, e) =>
+            {
+                var d = Selected(); var n = SelectedNic();
+                string pre = d != null ? d.Ip : (n != null ? n.Ip.ToString() : "");
+                new IpCheckForm(() => SelectedNic(), pre).Show(this);
+            };
+            top.Controls.Add(btnCheck);
+
+            _list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true, MultiSelect = false, HideSelection = false };
+            _list.Columns.Add("IP", 118);
+            _list.Columns.Add("Vendor (from MAC)", 165);
+            _list.Columns.Add("Brand", 82);
+            _list.Columns.Add("Type", 95);
+            _list.Columns.Add("Model", 120);
+            _list.Columns.Add("Heads", 48);
+            _list.Columns.Add("Serial", 150);
+            _list.Columns.Add("Name", 105);
+            _list.Columns.Add("MAC", 125);
+            _list.Columns.Add("Port", 46);
+            _list.Columns.Add("Found by", 78);
+            _list.Columns.Add("Status", 80);
+            _list.ItemActivate += (s, e) => LiveSelected();   // fires on double-click or Enter
+            _list.ColumnClick += SortByColumn;
+            _list.SelectedIndexChanged += (s, e) => { var d = Selected(); if (_port != null) _port.Text = d != null ? d.HttpPort.ToString() : ""; };
+            Controls.Add(_list);     // Fill added first (lowest z-order)...
+            Controls.Add(top);       // ...then the top bar, so it reserves the top and the list sits below it
+
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 104, Padding = new Padding(8) };
+            Controls.Add(bottom);
+
+            _open = MakeBtn(bottom, "Open in Browser", 10, 8, 140); _open.Click += (s, e) => OpenInBrowser();
+            _changeIp = MakeBtn(bottom, "Change IP / Settings…", 158, 8, 160); _changeIp.Click += (s, e) => ChangeIp();
+            _reset = MakeBtn(bottom, "Factory Reset…", 326, 8, 130); _reset.Click += (s, e) => FactoryReset();
+            _reboot = MakeBtn(bottom, "Reboot", 464, 8, 90); _reboot.Click += (s, e) => Reboot();
+            _copy = MakeBtn(bottom, "Copy IP", 562, 8, 86); _copy.Click += (s, e) => CopyIp();
+            var btnExport = MakeBtn(bottom, "Export…", 658, 8, 96); btnExport.Click += (s, e) => Export();
+            _help = MakeBtn(bottom, "Locked? Reset help", 656, 8, 150); _help.Click += (s, e) => ResetHelp();
+            _ping = MakeBtn(bottom, "Ping", 812, 8, 92); _ping.Click += (s, e) => PingSelected();
+            _mac = MakeBtn(bottom, "Clone MAC/IP…", 910, 8, 130); _mac.Click += (s, e) => CloneMac();
+            _dhcp = MakeBtn(bottom, "DHCP server…", 1048, 8, 130); _dhcp.Click += (s, e) => ShowDhcp();
+            var btnLive = MakeBtn(bottom, "Live View", 1188, 8, 132); btnLive.Click += (s, e) => LiveSelected();
+
+            _log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                                 Location = new Point(10, 44), Width = 920, Height = 50, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom,
+                                 BackColor = Color.FromArgb(246, 246, 246) };
+            bottom.Controls.Add(_log);
+
+            var strip = new StatusStrip();
+            _status = new ToolStripStatusLabel { Text = "Ready. Pick your adapter and click Find Cameras." };
+            strip.Items.Add(_status);
+            Controls.Add(strip);
+
+            Load += (s, e) => PopulateNics();
+        }
+
+        private Button MakeBtn(Control parent, string text, int x, int y, int w)
+        {
+            var b = new Button { Text = text, Location = new Point(x, y), Width = w, Height = 30 };
+            parent.Controls.Add(b);
+            return b;
+        }
+
+        // ---- UI helpers ----
+        private void Ui(Action a) { if (IsDisposed) return; if (InvokeRequired) { try { BeginInvoke(a); } catch { } } else a(); }
+        private void Log(string m) { Ui(() => { _log.AppendText(DateTime.Now.ToString("HH:mm:ss ") + m + "\r\n"); }); }
+        private void SetStatus(string m) { Ui(() => _status.Text = m); }
+
+        private void PopulateNics()
+        {
+            _nic.Items.Clear();
+            foreach (var n in NetUtil.LocalNics()) _nic.Items.Add(n);
+            if (_nic.Items.Count > 0) _nic.SelectedIndex = 0;
+            Oui.EnsureLoaded();
+            Log("Camera Finder " + Version + " started.");
+            Log(Oui.Loaded ? "Vendor database loaded." : "Vendor database not found (brand names limited).");
+        }
+
+        private LocalNic SelectedNic() { return _nic.SelectedItem as LocalNic; }
+
+        // ---- scanning ----
+        // The Find button doubles as Stop while a scan is running, so it is never greyed out.
+        private void OnFind()
+        {
+            if (_scanning) { _cancel = true; SetStatus("Stopping…"); return; }
+            StartScan();
+        }
+
+        private void StartScan()
+        {
+            var nics = new List<LocalNic>();
+            foreach (var o in _nic.Items) nics.Add((LocalNic)o);   // probe on every adapter
+            if (nics.Count == 0) { MessageBox.Show(this, "No active network adapter found.", "Camera Finder"); return; }
+            _localIps.Clear();
+            foreach (var n in nics) _localIps.Add(n.Ip.ToString());   // so we can drop the technician's own machine
+
+            _scanning = true; _cancel = false;
+            _find.Text = "■  Stop";                                  // stays clickable; click again to cancel
+            lock (_lock) { _rows.Clear(); _devs.Clear(); }
+            Ui(() => _list.Items.Clear());
+            SetStatus("Scanning…");
+            Log("Scan started on " + nics.Count + " adapter(s).");
+            if (!Pcap.IsInstalled()) Log("Tip: install Npcap (free) to find silent cameras on other subnets.");
+            string scanUser = _user.Text.Trim(), scanPass = _pass.Text;   // for the model / serial lookup
+
+            _scanThread = new Thread(() =>
+            {
+                try
+                {
+                    Discovery.ScanAll(nics, 5, Upsert, Log);
+                    if (_arp.Checked && !_cancel)
+                    {
+                        SetStatus("ARP sweep across all subnets…");
+                        foreach (var nic in nics)
+                        {
+                            if (_cancel) break;
+                            foreach (var d in Arp.Sweep(nic, () => _cancel)) Upsert(d);
+                        }
+                    }
+                    if (_arp.Checked && !_cancel)
+                    {
+                        // Raw-ARP on EVERY wired adapter, not just the selected one — with several IPs, the
+                        // camera's switch may be on an adapter other than the one picked in the dropdown.
+                        bool npcap = Pcap.IsInstalled();
+                        foreach (var nic in nics)
+                        {
+                            if (_cancel) break;
+                            if (nic.MacBytes == null || nic.MacBytes.Length < 6) continue;
+                            if (npcap)
+                            {
+                                SetStatus("Raw ARP sweep (Npcap) on " + nic.Name + " …");
+                                Log("Raw ARP (Npcap) on " + nic.Name + "  [" + nic.Ip + "]");
+                                Pcap.ArpScan(nic, RawArpRanges(), 6, Upsert, Log);
+                            }
+                            else
+                            {
+                                SetStatus("Off-subnet sweep on " + nic.Name + " …");
+                                Arp.ForeignSweep(nic, CommonSubnets(), () => _cancel, Upsert);
+                            }
+                        }
+                    }
+                    if (!_cancel) ResolveMissingMacs(nics);
+                    if (!_cancel) { SetStatus("Identifying devices…"); FingerprintPass(); }
+                    if (!_cancel && scanPass.Length > 0) { SetStatus("Reading model / serial / heads…"); DetailsPass(scanUser, scanPass, null); }
+                }
+                catch (Exception ex) { Log("Scan error: " + ex.Message); }
+                finally
+                {
+                    _scanning = false;
+                    int n; lock (_lock) n = _devs.Count;
+                    Ui(() => { _find.Text = "🔍  Find Cameras"; _find.Enabled = true; });
+                    SetStatus((_cancel ? "Stopped. " : "Done. ") + n + " device(s) found.");
+                    Log((_cancel ? "Scan stopped: " : "Scan complete: ") + n + " device(s).");
+                }
+            }) { IsBackground = true };
+            _scanThread.Start();
+        }
+
+        // For protocol hits that carry no MAC (e.g. ONVIF), fill MAC via ARP from whichever adapter shares
+        // the device's subnet, so we can name the vendor. Covers every local subnet, not just the selected one.
+        private void ResolveMissingMacs(List<LocalNic> nics)
+        {
+            List<Device> todo = new List<Device>();
+            lock (_lock) foreach (var d in _devs.Values) if (string.IsNullOrEmpty(d.Mac)) todo.Add(d);
+            foreach (var d in todo)
+            {
+                IPAddress ip; if (!IPAddress.TryParse(d.Ip, out ip)) continue;
+                foreach (var nic in nics)
+                {
+                    if (!NetUtil.SameSubnet(nic, ip)) continue;    // SendARP only works on-subnet
+                    string mac = Arp.Resolve(ip, nic.Ip);
+                    if (!string.IsNullOrEmpty(mac)) { d.Mac = mac; d.FillVendorFromMac(); Ui(() => RenderRow(d)); break; }
+                }
+            }
+        }
+
+        // Identify each device (camera / printer / switch / PC / NAS) by port + SNMP fingerprinting, in parallel.
+        // Password lookup: model, serial, number of heads and per-head picture/stream addresses (Details.Fill).
+        // Only camera-like devices are asked; a rejected password is not retried (account lock-out safety).
+        // Runs on a background thread. Pass a device list to limit it, or null for every camera found.
+        internal void DetailsPass(string user, string pass, List<Device> only)
+        {
+            List<Device> all;
+            if (only != null) all = new List<Device>(only);
+            else lock (_lock) all = new List<Device>(_devs.Values);
+            all.RemoveAll(d => !Details.LooksLikeCamera(d));
+            int next = -1, rejected = 0;
+            var threads = new List<Thread>();
+            ThreadStart body = delegate
+            {
+                while (true)
+                {
+                    if (_cancel && only == null) break;
+                    int i = Interlocked.Increment(ref next);
+                    if (i >= all.Count) break;
+                    var d = all[i];
+                    try { Details.Fill(d, user, pass); } catch { }
+                    if (d.AuthFailedCreds == user + "\n" + pass) Interlocked.Increment(ref rejected);
+                    Ui(() => RenderRow(d));
+                }
+            };
+            int n = Math.Min(8, Math.Max(1, all.Count));
+            for (int t = 0; t < n; t++) { var th = new Thread(body) { IsBackground = true }; threads.Add(th); th.Start(); }
+            foreach (var th in threads) th.Join();
+            if (rejected > 0) Log("Password rejected by " + rejected + " camera(s) — not retried, to avoid locking the account.");
+        }
+
+        private void FingerprintPass()
+        {
+            List<Device> all;
+            lock (_lock) all = new List<Device>(_devs.Values);
+            int next = -1;
+            var threads = new List<Thread>();
+            ThreadStart body = delegate
+            {
+                while (true)
+                {
+                    if (_cancel) break;
+                    int i = Interlocked.Increment(ref next);
+                    if (i >= all.Count) break;
+                    var d = all[i];
+                    try { var r = Fingerprint.Probe(d.Ip); Fingerprint.InferType(d, r); } catch { }
+                    Ui(() => RenderRow(d));
+                }
+            };
+            int n = Math.Min(16, Math.Max(1, all.Count));
+            for (int t = 0; t < n; t++) { var th = new Thread(body) { IsBackground = true }; threads.Add(th); th.Start(); }
+            foreach (var th in threads) th.Join();
+        }
+
+        private void Upsert(Device d)
+        {
+            if (d == null || string.IsNullOrEmpty(d.Ip)) return;
+            if (_localIps.Contains(d.Ip)) return;   // skip this PC itself
+            Device merged;
+            lock (_lock)
+            {
+                if (_devs.TryGetValue(d.Key, out merged)) merged.MergeFrom(d);
+                else { merged = d; _devs[d.Key] = merged; }
+                merged.FillVendorFromMac();
+            }
+            Ui(() => RenderRow(merged));
+        }
+
+        private void RenderRow(Device d)
+        {
+            bool reachable = IsReachable(d);
+            ListViewItem it;
+            if (!_rows.TryGetValue(d.Key, out it))
+            {
+                it = new ListViewItem(d.Ip);
+                for (int i = 0; i < 11; i++) it.SubItems.Add("");
+                it.Tag = d.Key;
+                _rows[d.Key] = it;
+                _list.Items.Add(it);
+            }
+            it.SubItems[0].Text = d.Ip;
+            it.SubItems[1].Text = d.Vendor;
+            it.SubItems[2].Text = d.Brand;
+            it.SubItems[3].Text = d.Type;
+            it.SubItems[4].Text = d.Model;
+            it.SubItems[5].Text = d.Heads > 0 ? d.Heads.ToString() : "";
+            it.SubItems[6].Text = d.Serial;
+            it.SubItems[7].Text = d.Name;
+            it.SubItems[8].Text = d.Mac;
+            it.SubItems[9].Text = d.HttpPort.ToString();
+            it.SubItems[10].Text = d.Source;
+            string creds = _user.Text.Trim() + "\n" + _pass.Text;
+            it.SubItems[11].Text = reachable ? "ready" : "off-subnet";
+            if (!string.IsNullOrEmpty(d.AuthFailedCreds) && d.AuthFailedCreds == creds) it.SubItems[11].Text = "wrong password";
+            it.BackColor = reachable ? Color.White : Color.FromArgb(255, 249, 214);
+            if (!d.Activated) { it.SubItems[11].Text = "INACTIVE"; it.BackColor = Color.FromArgb(255, 224, 224); }
+        }
+
+        private bool IsReachable(Device d)
+        {
+            IPAddress ip; if (!IPAddress.TryParse(d.Ip, out ip)) return false;
+            foreach (var o in _nic.Items) if (NetUtil.SameSubnet((LocalNic)o, ip)) return true;
+            return false;
+        }
+
+        private Device Selected()
+        {
+            if (_list.SelectedItems.Count == 0) return null;
+            string key = _list.SelectedItems[0].Tag as string;
+            Device d; lock (_lock) { _devs.TryGetValue(key, out d); } return d;
+        }
+
+        private void SortByColumn(object sender, ColumnClickEventArgs e)
+        {
+            _list.ListViewItemSorter = new ColSorter(e.Column);
+            _list.Sort();
+        }
+
+        // ---- actions ----
+        private void LiveSelected()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            try
+            {
+                var f = new LiveForm(d, SelectedNic(), _user.Text.Trim(), _pass.Text);   // in-app live view, no browser plug-in
+                f.Show(this); f.Activate(); f.BringToFront();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Couldn't open live view:\n" + ex.Message, "Live View", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void OpenInBrowser()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            int port = EffectivePort(d);
+            string url = (port == 443 ? "https://" : "http://") + d.Ip +
+                         ((port == 80 || port == 443) ? "" : ":" + port) + "/";
+            string err;
+            if (!EnsureReach(d, out err)) { MessageBox.Show(this, err, "Camera Finder", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            Launch(url);
+        }
+
+        // Make an off-subnet camera reachable by borrowing a temporary IP on the selected adapter. The temp IP
+        // stays for the whole session (one per subnet) and is removed when you close the app — so there's no
+        // blocking popup, and several off-subnet cameras can be opened (or snapshotted) one after another.
+        // Returns false with a reason when it can't (no adapter picked, or Windows refused the temp IP).
+        private bool EnsureReach(Device d, out string error)
+        {
+            error = null;
+            if (IsReachable(d)) return true;
+            var sel = SelectedNic();
+            if (sel == null) { error = "Pick the adapter connected to the camera switch first."; return false; }
+            IPAddress camIp;
+            if (!IPAddress.TryParse(d.Ip, out camIp)) { error = "Not a valid IP: " + d.Ip; return false; }
+            IPAddress mask = ParseMaskOr(d.Mask, "255.255.255.0");
+            string netKey = NetKey(camIp, mask);
+            if (_browserTempNets.Contains(netKey)) return true;   // this subnet already has a temp IP
+
+            IPAddress temp = Arp.PickTempAddress(camIp, mask);
+            var t = Arp.TempIp.Add(sel, temp, mask);
+            if (!t.Ok) { error = "Could not add a temporary IP:\n" + t.Error; return false; }
+            _browserTemps.Add(t);
+            _browserTempNets.Add(netKey);
+            Log("Added temporary IP " + temp + " on " + sel.Name + " to reach " + d.Ip + " — stays until you close the app");
+            SetStatus("Temporary IP " + temp + " added to reach " + d.Ip + ". Removed when you close the app.");
+            return true;
+        }
+
+        // Export a report: opens the picker (which columns, which devices, CSV or HTML). Pre-checks the rows
+        // currently selected in the grid, or all of them if nothing is selected.
+        private void Export()
+        {
+            List<Device> all;
+            lock (_lock) all = new List<Device>(_devs.Values);
+            if (all.Count == 0) { MessageBox.Show(this, "Nothing to export yet — run Find first.", "Camera Finder"); return; }
+            var pre = new List<Device>();
+            foreach (ListViewItem it in _list.SelectedItems)
+            {
+                string k = it.Tag as string; Device d;
+                if (k != null && _devs.TryGetValue(k, out d)) pre.Add(d);
+            }
+            string u = _user.Text.Trim(), p = _pass.Text;
+            using (var f = new ExportForm(all, pre, u, p,
+                                          dev => { string e; return EnsureReach(dev, out e); },
+                                          list => DetailsPass(u, p, list)))
+                f.ShowDialog(this);
+        }
+
+        // Network key (network address + mask): tells whether a camera's subnet already has a temp IP.
+        private static string NetKey(IPAddress ip, IPAddress mask)
+        {
+            byte[] a = ip.GetAddressBytes(), m = mask.GetAddressBytes();
+            var n = new byte[a.Length];
+            for (int i = 0; i < n.Length && i < m.Length; i++) n[i] = (byte)(a[i] & m[i]);
+            return new IPAddress(n) + "/" + mask;
+        }
+
+        // Remove every temporary IP we added for Open-in-Browser (called when the app closes).
+        private void DropBrowserTemps()
+        {
+            foreach (var t in _browserTemps) { try { t.Dispose(); } catch { } }
+            _browserTemps.Clear();
+            _browserTempNets.Clear();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e) { DropBrowserTemps(); base.OnFormClosing(e); }
+
+        // Port for Open in Browser: the Web-port box if it holds a valid number, else the device's detected port.
+        private int EffectivePort(Device d)
+        {
+            int p;
+            if (_port != null && int.TryParse(_port.Text.Trim(), out p) && p > 0 && p <= 65535) return p;
+            return d.HttpPort > 0 ? d.HttpPort : 80;
+        }
+
+        private void ChangeIp()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            using (var dlg = new ChangeIpDialog(d))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                string ip = dlg.IpValue, mask = dlg.MaskValue, gw = dlg.GwValue;
+                RunWithReach(d, "Change IP", () =>
+                {
+                    OpResult r;
+                    if (d.Brand == "Hikvision") { r = Hik.SetIp(d, U(), P(), ip, mask, gw); if (!r.Ok) r = Onvif.SetIp(d, U(), P(), ip, mask, gw); }
+                    else { r = Onvif.SetIp(d, U(), P(), ip, mask, gw); if (!r.Ok && d.Brand == "Hikvision") r = Hik.SetIp(d, U(), P(), ip, mask, gw); }
+                    return r;
+                });
+            }
+        }
+
+        private void FactoryReset()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            using (var dlg = new ResetDialog(d.Ip))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                bool full = dlg.Full;
+                RunWithReach(d, "Factory reset", () =>
+                {
+                    if (d.Brand == "Hikvision") { var r = Hik.FactoryReset(d, U(), P(), full); if (r.Ok) return r; return Onvif.FactoryReset(d, U(), P(), full); }
+                    return Onvif.FactoryReset(d, U(), P(), full);
+                });
+            }
+        }
+
+        private void Reboot()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            if (MessageBox.Show(this, "Reboot " + d.Ip + "?", "Camera Finder", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            RunWithReach(d, "Reboot", () =>
+            {
+                if (d.Brand == "Hikvision") { var r = Hik.Reboot(d, U(), P()); if (r.Ok) return r; }
+                return Onvif.Reboot(d, U(), P());
+            });
+        }
+
+        private void CopyIp()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            try { Clipboard.SetText(d.Ip); SetStatus("Copied " + d.Ip); } catch { }
+        }
+
+        private void ResetHelp()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            using (var dlg = new ResetHelpDialog(d)) dlg.ShowDialog(this);
+        }
+
+        private void PingSelected()
+        {
+            var d = Selected(); if (d == null) { Beep(); return; }
+            int mode = AskPingMode(d.Ip);                  // 1 = 4 packets, 2 = continuous, 0 = cancelled
+            if (mode == 0) return;
+            new PingForm(d.Ip, mode == 2).Show(this);      // non-modal, so several pings can run while you work
+        }
+
+        // Small popup asked when Ping is pressed: 4 packets or continuous (-t).
+        private int AskPingMode(string ip)
+        {
+            int result = 0;
+            using (var f = new Form())
+            {
+                f.Text = "Ping " + ip;
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.MinimizeBox = false; f.MaximizeBox = false; f.ShowInTaskbar = false;
+                f.ClientSize = new Size(360, 128);
+                f.Font = new Font("Segoe UI", 9f);
+                f.Controls.Add(new Label { Text = "How do you want to ping " + ip + "?", AutoSize = true, Location = new Point(16, 20) });
+                var four = new Button { Text = "4 packets", Location = new Point(16, 64), Width = 150, Height = 42 };
+                var cont = new Button { Text = "Continuous (-t)", Location = new Point(194, 64), Width = 150, Height = 42 };
+                four.Click += (s, e) => { result = 1; f.Close(); };
+                cont.Click += (s, e) => { result = 2; f.Close(); };
+                f.Controls.Add(four); f.Controls.Add(cont);
+                f.ShowDialog(this);
+            }
+            return result;
+        }
+
+        private void CloneMac()
+        {
+            var nic = SelectedNic();
+            if (nic == null) { Beep(); return; }
+            var d = Selected();   // prefill from the selected device, if any
+            string pMac = d != null ? d.Mac : "";
+            string pIp = d != null ? d.Ip : "";
+            string pMask = (d != null && !string.IsNullOrEmpty(d.Mask)) ? d.Mask : "255.255.255.0";
+            using (var f = new MacForm(nic, pMac, pIp, pMask)) f.ShowDialog(this);
+        }
+
+        private void ShowDhcp()
+        {
+            var nic = SelectedNic();
+            if (nic == null) { MessageBox.Show(this, "Pick the adapter wired to the camera switch first (top-left).", "DHCP server"); return; }
+            new DhcpForm(nic, Upsert, SetDhcpOn).Show(this);   // modeless: keeps handing out IPs while you work
+        }
+
+        // Light the DHCP button green while the server is running, so you can see it's on at a glance.
+        private void SetDhcpOn(bool on)
+        {
+            Ui(() =>
+            {
+                if (on)
+                {
+                    _dhcp.FlatStyle = FlatStyle.Flat;
+                    _dhcp.BackColor = Color.FromArgb(33, 160, 72);
+                    _dhcp.ForeColor = Color.White;
+                    _dhcp.Text = "DHCP server ● ON";
+                }
+                else
+                {
+                    _dhcp.FlatStyle = FlatStyle.Standard;
+                    _dhcp.UseVisualStyleBackColor = true;
+                    _dhcp.BackColor = SystemColors.Control;
+                    _dhcp.ForeColor = SystemColors.ControlText;
+                    _dhcp.Text = "DHCP server…";
+                }
+            });
+        }
+
+        // Ranges the Npcap raw-ARP sweep covers: all private camera space (192.168/16, 169.254/16) plus a few
+        // common 10.x / 172.16.x /24s — catches a silent camera on a static IP in any of these ranges.
+        private static List<Pcap.Range> RawArpRanges()
+        {
+            return new List<Pcap.Range>
+            {
+                new Pcap.Range(0xC0A80000u, 65536),  // 192.168.0.0/16
+                new Pcap.Range(0xA9FE0000u, 65536),  // 169.254.0.0/16
+                new Pcap.Range(0x0A000000u, 256),    // 10.0.0.0/24
+                new Pcap.Range(0x0A000100u, 256),    // 10.0.1.0/24
+                new Pcap.Range(0x0A010100u, 256),    // 10.1.1.0/24
+                new Pcap.Range(0xAC100000u, 256),    // 172.16.0.0/24
+            };
+        }
+
+        // Common camera /24s the no-Npcap off-subnet sweep borrows an IP in and ARP-scans (host-order networks).
+        private static List<uint> CommonSubnets()
+        {
+            return new List<uint>
+            {
+                0xC0A80100u, // 192.168.1.0
+                0xC0A80000u, // 192.168.0.0
+                0xC0A80200u, // 192.168.2.0
+                0xC0A86400u, // 192.168.100.0
+                0x0A000000u, // 10.0.0.0
+                0x0A000100u, // 10.0.1.0
+                0xAC100000u, // 172.16.0.0
+            };
+        }
+
+        /// <summary>Ensure the device is reachable (temp IP if off-subnet), run op on a worker, show the result.</summary>
+        private void RunWithReach(Device d, string title, Func<OpResult> op)
+        {
+            if (string.IsNullOrEmpty(U())) { MessageBox.Show(this, "Enter the camera's admin user and password first (top-right).", title); return; }
+            var sel = SelectedNic();
+            SetStatus(title + " on " + d.Ip + " …");
+            new Thread(() =>
+            {
+                Arp.TempIp temp = null;
+                try
+                {
+                    if (!IsReachable(d) && sel != null)
+                    {
+                        IPAddress mask = ParseMaskOr(d.Mask, "255.255.255.0");
+                        IPAddress t = Arp.PickTempAddress(IPAddress.Parse(d.Ip), mask);
+                        temp = Arp.TempIp.Add(sel, t, mask);
+                        if (temp.Ok) Log("Temp IP " + t + " added to reach " + d.Ip);
+                        else Log("Temp IP failed: " + temp.Error);
+                    }
+                    OpResult r = op();
+                    Log(title + ": " + (r.Ok ? "OK — " : "FAILED — ") + r.Message);
+                    Ui(() => MessageBox.Show(this, r.Message, title + (r.Ok ? " — done" : " — failed"),
+                                             MessageBoxButtons.OK, r.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
+                    SetStatus(title + ": " + (r.Ok ? "done" : "failed"));
+                }
+                catch (Exception ex) { Log(title + " error: " + ex.Message); }
+                finally { if (temp != null) { temp.Dispose(); Log("Temp IP removed."); } }
+            }) { IsBackground = true }.Start();
+        }
+
+        private string U() { return SafeRead(() => _user.Text.Trim()); }
+        private string P() { return SafeRead(() => _pass.Text); }
+        private string SafeRead(Func<string> f)
+        {
+            if (!InvokeRequired) return f();
+            string v = ""; try { Invoke((Action)(() => v = f())); } catch { } return v;
+        }
+
+        private void Launch(string url) { try { Process.Start(url); Log("Opened " + url); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Open"); } }
+        private void Beep() { SetStatus("Select a camera in the list first."); System.Media.SystemSounds.Beep.Play(); }
+        private static IPAddress ParseMaskOr(string s, string dflt) { IPAddress ip; return IPAddress.TryParse(string.IsNullOrEmpty(s) ? dflt : s, out ip) ? ip : IPAddress.Parse(dflt); }
+
+        private class ColSorter : System.Collections.IComparer
+        {
+            private readonly int _c; public ColSorter(int c) { _c = c; }
+            public int Compare(object a, object b)
+            {
+                string x = ((ListViewItem)a).SubItems[_c].Text, y = ((ListViewItem)b).SubItems[_c].Text;
+                if (_c == 0) { IPAddress ia, ib; if (IPAddress.TryParse(x, out ia) && IPAddress.TryParse(y, out ib))
+                    return string.Compare(Pad(x), Pad(y), StringComparison.Ordinal); }
+                return string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+            }
+            private static string Pad(string ip) { var p = ip.Split('.'); return p.Length == 4 ?
+                string.Format("{0:000}.{1:000}.{2:000}.{3:000}", N(p[0]), N(p[1]), N(p[2]), N(p[3])) : ip; }
+            private static int N(string s) { int v; return int.TryParse(s, out v) ? v : 0; }
+        }
+    }
+
+    /// <summary>Dialog to enter a new static IP / mask / gateway.</summary>
+    public class ChangeIpDialog : Form
+    {
+        private readonly TextBox _ip, _mask, _gw;
+        public string IpValue { get { return _ip.Text.Trim(); } }
+        public string MaskValue { get { return _mask.Text.Trim(); } }
+        public string GwValue { get { return _gw.Text.Trim(); } }
+
+        public ChangeIpDialog(Device d)
+        {
+            Text = "Change IP — " + d.Ip; Width = 340; Height = 220; FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; Font = new Font("Segoe UI", 9f);
+            Controls.Add(new Label { Text = "New IP address", AutoSize = true, Location = new Point(14, 14) });
+            _ip = new TextBox { Location = new Point(140, 11), Width = 170, Text = d.Ip };
+            Controls.Add(new Label { Text = "Subnet mask", AutoSize = true, Location = new Point(14, 46) });
+            _mask = new TextBox { Location = new Point(140, 43), Width = 170, Text = string.IsNullOrEmpty(d.Mask) ? "255.255.255.0" : d.Mask };
+            Controls.Add(new Label { Text = "Gateway", AutoSize = true, Location = new Point(14, 78) });
+            _gw = new TextBox { Location = new Point(140, 75), Width = 170, Text = d.Gateway };
+            Controls.Add(_ip); Controls.Add(_mask); Controls.Add(_gw);
+            var note = new Label { Text = "Needs the camera's admin login. Pushed over ONVIF\n(Hikvision uses its native path).", AutoSize = true, Location = new Point(14, 104), ForeColor = Color.DimGray };
+            Controls.Add(note);
+            var ok = new Button { Text = "Apply", DialogResult = DialogResult.OK, Location = new Point(140, 140), Width = 80 };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(230, 140), Width = 80 };
+            Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
+        }
+    }
+
+    /// <summary>Factory-reset confirm with full/basic choice.</summary>
+    public class ResetDialog : Form
+    {
+        private readonly CheckBox _full;
+        public bool Full { get { return _full.Checked; } }
+        public ResetDialog(string ip)
+        {
+            Text = "Factory reset — " + ip; Width = 400; Height = 210; FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; Font = new Font("Segoe UI", 9f);
+            Controls.Add(new Label { Text = "This resets the camera to factory defaults.\nNeeds the camera's current admin login.", AutoSize = true, Location = new Point(14, 14) });
+            _full = new CheckBox { Text = "Full reset — also wipes network settings AND the admin\npassword (camera goes back to its default IP).", AutoSize = true, Location = new Point(14, 60) };
+            Controls.Add(_full);
+            Controls.Add(new Label { Text = "Unchecked = basic reset: keeps the current IP, clears config.", AutoSize = true, Location = new Point(14, 104), ForeColor = Color.DimGray });
+            var ok = new Button { Text = "Reset", DialogResult = DialogResult.OK, Location = new Point(200, 134), Width = 80 };
+            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(290, 134), Width = 80 };
+            Controls.Add(ok); Controls.Add(cancel); AcceptButton = cancel; CancelButton = cancel;
+        }
+    }
+
+    /// <summary>
+    /// Read-only helper for a camera you are locked out of. Shows the identifiers the manufacturer needs and
+    /// the legitimate, manufacturer-supported reset routes per brand. No credentials are touched here.
+    /// </summary>
+    public class ResetHelpDialog : Form
+    {
+        public ResetHelpDialog(Device d)
+        {
+            Text = "Reset help  (" + d.Ip + ")";
+            Width = 660; Height = 580; StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false; Font = new Font("Segoe UI", 9f);
+
+            var box = new TextBox
+            {
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f),
+                BackColor = Color.White, Text = BuildText(d)
+            };
+            var panel = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(8) };
+            var copy = new Button { Text = "Copy serial/MAC/date", Location = new Point(8, 8), Width = 170 };
+            copy.Click += (s, e) => { try { Clipboard.SetText(IdBlock(d)); } catch { } };
+            var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(552, 8), Width = 80, Anchor = AnchorStyles.Right | AnchorStyles.Top };
+            panel.Controls.Add(copy); panel.Controls.Add(close);
+            Controls.Add(box); Controls.Add(panel);
+            AcceptButton = close;
+            Shown += (s, e) => { try { box.SelectionStart = 0; box.SelectionLength = 0; } catch { } };
+        }
+
+        private static string IdBlock(Device d)
+        {
+            return "IP: " + d.Ip + "\r\nMAC: " + d.Mac + "\r\nModel: " + d.Model +
+                   "\r\nSerial: " + d.Serial + "\r\nDate: " + DateTime.Now.ToString("yyyy-MM-dd");
+        }
+
+        private static string BuildText(Device d)
+        {
+            string brand = string.IsNullOrEmpty(d.Brand) ? "(unknown — check the label)" : d.Brand;
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Reset this camera — the physical button, and the no-password routes.");
+            sb.AppendLine("No password cracking; these are the manufacturer-supported ways.");
+            sb.AppendLine(new string('=', 66));
+            sb.AppendLine("This device:");
+            sb.AppendLine("   IP     : " + d.Ip);
+            sb.AppendLine("   MAC    : " + d.Mac);
+            sb.AppendLine("   Vendor : " + d.Vendor);
+            sb.AppendLine("   Brand  : " + brand);
+            sb.AppendLine("   Model  : " + d.Model);
+            sb.AppendLine("   Serial : " + d.Serial);
+            sb.AppendLine("   Today  : " + DateTime.Now.ToString("yyyy-MM-dd") + "   (manufacturer reset codes are tied to this date)");
+            sb.AppendLine(new string('=', 66));
+            sb.AppendLine();
+            sb.Append(ResetGuide.PhysicalBlock(brand, d.Model));
+            sb.AppendLine();
+            sb.AppendLine("(Matched to the brand/series. The exact button spot is on the model's");
+            sb.AppendLine(" own label / quick-guide — the form factor decides where it hides.)");
+            sb.AppendLine();
+            sb.AppendLine(new string('-', 66));
+            sb.AppendLine("LOCKED OUT (no button, or it won't default) — manufacturer reset:");
+            if (brand == "Hikvision")
+            {
+                sb.AppendLine("  - Newer firmware: SADP -> 'Forgot Password' -> Export the XML/GUID");
+                sb.AppendLine("    file, send it to your Hik dealer/support the SAME day.");
+                sb.AppendLine("  - Older firmware: give them the Serial + today's date above.");
+                sb.AppendLine("  - They return a reset code valid for that date; enter it in SADP.");
+            }
+            else if (brand == "Dahua" || brand == "Honeywell" || brand == "Amcrest" || brand == "Lorex")
+            {
+                sb.AppendLine("  - Reset email / security questions set at activation: 'Forgot");
+                sb.AppendLine("    password' on the login page -> temporary code -> new password.");
+                sb.AppendLine("  - Otherwise give Dahua support the Serial + today's date for a");
+                sb.AppendLine("    temporary password (ConfigTool shows the same serial).");
+            }
+            else
+            {
+                sb.AppendLine("  - Most brands reset a forgotten password from the serial + date,");
+                sb.AppendLine("    or a reset email set at setup. Give support the Serial+MAC+date.");
+                sb.AppendLine("  - ONVIF cameras: the physical button above is the sure route.");
+            }
+            sb.AppendLine();
+            sb.AppendLine("Back in? Use this app's Change IP / Factory Reset / Reboot with the");
+            sb.AppendLine("new admin login.");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>Ping a device from inside the app — continuous or 4 packets — so you never open CMD.</summary>
+    public class PingForm : Form
+    {
+        private readonly string _ip;
+        private readonly TextBox _out;
+        private readonly RadioButton _four, _cont;
+        private readonly Button _startStop;
+        private Thread _thread;
+        private volatile bool _running;
+
+        public PingForm(string ip, bool continuous)
+        {
+            _ip = ip;
+            Text = "Ping  " + ip + (continuous ? "  (continuous)" : "");
+            Width = 560; Height = 420; StartPosition = FormStartPosition.CenterParent;
+            Font = new Font("Segoe UI", 9f); MinimizeBox = true;
+
+            var bar = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(8) };
+            _four = new RadioButton { Text = "4 packets", Checked = !continuous, AutoSize = true, Location = new Point(10, 9) };
+            _cont = new RadioButton { Text = "Continuous", Checked = continuous, AutoSize = true, Location = new Point(100, 9) };
+            _startStop = new Button { Text = "Start", Location = new Point(440, 6), Width = 90, Height = 26,
+                                      Anchor = AnchorStyles.Right | AnchorStyles.Top };
+            _startStop.Click += (s, e) => Toggle();
+            bar.Controls.Add(_four); bar.Controls.Add(_cont); bar.Controls.Add(_startStop);
+
+            _out = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
+                                 BackColor = Color.Black, ForeColor = Color.FromArgb(0, 230, 0),
+                                 Font = new Font("Consolas", 10f), WordWrap = false };
+            Controls.Add(_out); Controls.Add(bar);
+
+            Shown += (s, e) => Start();                 // auto-start on open
+            FormClosing += (s, e) => _running = false;
+        }
+
+        private void Toggle() { if (_running) Stop(); else Start(); }
+        private void Stop() { _running = false; _startStop.Text = "Start"; }
+
+        private void Start()
+        {
+            if (_running) return;
+            _running = true; _startStop.Text = "Stop";
+            Ui(() => _out.Clear());
+            bool cont = _cont.Checked;
+            _thread = new Thread(() =>
+            {
+                int sent = 0, recv = 0; long min = long.MaxValue, max = 0, total = 0;
+                var ping = new Ping();
+                byte[] buffer = new byte[32];
+                Append("Pinging " + _ip + " with 32 bytes of data:");
+                while (_running)
+                {
+                    try
+                    {
+                        PingReply r = ping.Send(_ip, 1000, buffer);
+                        sent++;
+                        if (r.Status == IPStatus.Success)
+                        {
+                            recv++; long t = r.RoundtripTime; total += t; if (t < min) min = t; if (t > max) max = t;
+                            int ttl = (r.Options != null) ? r.Options.Ttl : 0;
+                            Append(string.Format("Reply from {0}: bytes=32 time={1}ms TTL={2}", r.Address, t, ttl));
+                        }
+                        else Append("Request timed out  (" + r.Status + ")");
+                    }
+                    catch (Exception ex) { sent++; Append("Error: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
+
+                    if (!cont && sent >= 4) break;
+                    for (int i = 0; i < 10 && _running; i++) Thread.Sleep(100);   // ~1s, but stops promptly
+                }
+                Append("");
+                Append("Ping statistics for " + _ip + ":");
+                int lost = sent - recv; int lossPct = sent > 0 ? lost * 100 / sent : 0;
+                Append(string.Format("    Packets: Sent = {0}, Received = {1}, Lost = {2} ({3}% loss)", sent, recv, lost, lossPct));
+                if (recv > 0)
+                {
+                    Append("Approximate round trip times:");
+                    Append(string.Format("    Minimum = {0}ms, Maximum = {1}ms, Average = {2}ms", min, max, total / recv));
+                }
+                _running = false;
+                Ui(() => { if (!IsDisposed) _startStop.Text = "Start"; });
+            }) { IsBackground = true };
+            _thread.Start();
+        }
+
+        private void Append(string s) { Ui(() => { if (!IsDisposed) { _out.AppendText(s + "\r\n"); } }); }
+        private void Ui(Action a) { if (IsDisposed) return; if (InvokeRequired) { try { BeginInvoke(a); } catch { } } else a(); }
+    }
+
+    /// <summary>Clone or change the selected adapter's MAC (e.g. to pass a managed switch's port security).</summary>
+    public class MacForm : Form
+    {
+        private readonly LocalNic _nic;
+        private readonly TextBox _mac, _ip, _ipmask, _gw;
+        private readonly Label _status;
+
+        public MacForm(LocalNic nic, string prefillMac, string prefillIp, string prefillMask)
+        {
+            _nic = nic;
+            Text = "Clone MAC / IP — " + nic.Name;
+            Width = 500; Height = 400; FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; Font = new Font("Segoe UI", 9f);
+
+            Controls.Add(new Label { Text = "Adapter:  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
+            Controls.Add(new Label { Text = "Current:  " + nic.Mac + "    •    " + nic.Ip, AutoSize = true, Location = new Point(14, 34), ForeColor = Color.DimGray });
+
+            // ---- MAC: pass switch port-security ----
+            Controls.Add(new Label { Text = "Clone MAC — match a camera/NVR MAC to pass switch port-security:", AutoSize = true, Location = new Point(14, 62) });
+            _mac = new TextBox { Location = new Point(14, 84), Width = 300, Text = Clean(prefillMac) };
+            Controls.Add(_mac);
+            var applyMac = new Button { Text = "Apply MAC", Location = new Point(324, 83), Width = 150 };
+            applyMac.Click += (s, e) => Do(delegate { return MacChanger.SetMac(_nic, _mac.Text); });
+            var restoreMac = new Button { Text = "Restore MAC", Location = new Point(14, 114), Width = 150 };
+            restoreMac.Click += (s, e) => Do(delegate { return MacChanger.Restore(_nic); });
+            Controls.Add(applyMac); Controls.Add(restoreMac);
+
+            // ---- IP: get past a camera's IP-address filter ----
+            Controls.Add(new Label { Text = "Clone IP — make this PC use an IP the camera's IP-filter allows:", AutoSize = true, Location = new Point(14, 156) });
+            Controls.Add(new Label { Text = "IP", AutoSize = true, Location = new Point(14, 186) });
+            _ip = new TextBox { Location = new Point(70, 183), Width = 150, Text = prefillIp ?? "" };
+            Controls.Add(_ip);
+            Controls.Add(new Label { Text = "Mask", AutoSize = true, Location = new Point(240, 186) });
+            _ipmask = new TextBox { Location = new Point(290, 183), Width = 150, Text = string.IsNullOrEmpty(prefillMask) ? "255.255.255.0" : prefillMask };
+            Controls.Add(_ipmask);
+            Controls.Add(new Label { Text = "Gateway", AutoSize = true, Location = new Point(14, 218) });
+            _gw = new TextBox { Location = new Point(70, 215), Width = 150, Text = "" };
+            Controls.Add(new Label { Text = "(optional)", AutoSize = true, Location = new Point(228, 218), ForeColor = Color.DimGray });
+            Controls.Add(_gw);
+            var applyIp = new Button { Text = "Apply IP", Location = new Point(14, 250), Width = 150 };
+            applyIp.Click += (s, e) => Do(delegate { return MacChanger.SetIp(_nic, _ip.Text, _ipmask.Text, _gw.Text); });
+            var restoreIp = new Button { Text = "Restore IP (DHCP)", Location = new Point(174, 250), Width = 160 };
+            restoreIp.Click += (s, e) => Do(delegate { return MacChanger.RestoreIp(_nic); });
+            Controls.Add(applyIp); Controls.Add(restoreIp);
+
+            var close = new Button { Text = "Close", DialogResult = DialogResult.Cancel, Location = new Point(394, 326), Width = 90, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+            Controls.Add(close); CancelButton = close;
+
+            _status = new Label { Text = "Needs admin. MAC bounces the adapter; IP goes static until you Restore.", AutoSize = true, Location = new Point(14, 292), ForeColor = Color.DimGray, MaximumSize = new Size(470, 0) };
+            Controls.Add(_status);
+        }
+
+        private void Do(Func<OpResult> op)
+        {
+            _status.Text = "Working…"; Enabled = false;
+            new Thread(() =>
+            {
+                OpResult r;
+                try { r = op(); } catch (Exception ex) { r = OpResult.Bad(ex.Message); }
+                try { BeginInvoke((Action)(() => { if (!IsDisposed) { Enabled = true; _status.Text = r.Message; } })); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        private static string Clean(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s ?? "") if (Uri.IsHexDigit(c)) sb.Append(char.ToUpperInvariant(c));
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Built-in DHCP server dialog. Turn it on and DHCP-default cameras (e.g. an unactivated Honeywell) lease an
+    /// IP in your range, land on your subnet, and show up. Modeless, so it keeps serving while you work.
+    /// Isolated camera switch only — never a live network that already has DHCP.
+    /// </summary>
+    public sealed class DhcpForm : Form
+    {
+        private readonly LocalNic _nic;
+        private readonly Action<Device> _onLease;
+        private readonly Action<bool> _onRunning;
+        private readonly TextBox _srvIp, _mask, _poolA, _poolB, _log;
+        private readonly Button _startStop;
+        private DhcpServer _srv;
+        private Arp.TempIp _temp;
+        private bool _running;
+
+        public DhcpForm(LocalNic nic, Action<Device> onLease, Action<bool> onRunning)
+        {
+            _nic = nic; _onLease = onLease; _onRunning = onRunning;
+            Text = "DHCP server — give cameras an IP";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(544, 436);
+
+            Controls.Add(new Label { Text = "Adapter:  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
+            Controls.Add(new Label
+            {
+                Text = "⚠  Use ONLY on an isolated camera switch. Do NOT run this on a\r\nlive network that already has a router / DHCP — two servers clash.",
+                AutoSize = true, Location = new Point(14, 36), ForeColor = Color.Firebrick
+            });
+
+            Controls.Add(new Label { Text = "This PC / gateway IP", AutoSize = true, Location = new Point(14, 88) });
+            _srvIp = new TextBox { Text = "192.168.1.1", Location = new Point(200, 85), Width = 150 };
+            Controls.Add(new Label { Text = "Subnet mask", AutoSize = true, Location = new Point(14, 120) });
+            _mask = new TextBox { Text = "255.255.255.0", Location = new Point(200, 117), Width = 150 };
+            Controls.Add(new Label { Text = "Hand out from", AutoSize = true, Location = new Point(14, 152) });
+            _poolA = new TextBox { Text = "192.168.1.100", Location = new Point(200, 149), Width = 150 };
+            Controls.Add(new Label { Text = "Hand out to", AutoSize = true, Location = new Point(14, 184) });
+            _poolB = new TextBox { Text = "192.168.1.200", Location = new Point(200, 181), Width = 150 };
+            Controls.Add(_srvIp); Controls.Add(_mask); Controls.Add(_poolA); Controls.Add(_poolB);
+
+            _startStop = new Button { Text = "Start", Location = new Point(372, 85), Width = 158, Height = 34 };
+            _startStop.Click += delegate { Toggle(); };
+            Controls.Add(_startStop);
+
+            Controls.Add(new Label
+            {
+                Text = "When a camera shows in the log it's on your subnet — close this, then use Open / Change IP.",
+                AutoSize = true, Location = new Point(14, 216), ForeColor = Color.DimGray, MaximumSize = new Size(516, 0)
+            });
+
+            _log = new TextBox
+            {
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Location = new Point(14, 252), Size = new Size(516, 168),
+                Font = new Font(FontFamily.GenericMonospace, 8.5f), BackColor = Color.White
+            };
+            Controls.Add(_log);
+        }
+
+        private void Toggle()
+        {
+            if (_running) { StopServer(); return; }
+            IPAddress srv, mask, a, b;
+            if (!IPAddress.TryParse(_srvIp.Text.Trim(), out srv) || !IPAddress.TryParse(_mask.Text.Trim(), out mask)
+                || !IPAddress.TryParse(_poolA.Text.Trim(), out a) || !IPAddress.TryParse(_poolB.Text.Trim(), out b))
+            { AppendLog("Check the IP / mask / pool values."); return; }
+
+            _temp = Arp.TempIp.Add(_nic, srv, mask);
+            if (_temp.Ok) AppendLog("Added " + srv + " to " + _nic.Name + ".");
+            else AppendLog("Couldn't add " + srv + " to the adapter (" + _temp.Error + "). Serving anyway.");
+
+            _srv = new DhcpServer();
+            bool ok = _srv.Start(srv, mask, a, b, d => _onLease(d), AppendLog);
+            if (!ok) { try { if (_temp != null) _temp.Dispose(); } catch { } _temp = null; _srv = null; return; }
+            _running = true; Fields(false);
+            _startStop.Text = "Stop";
+            _startStop.FlatStyle = FlatStyle.Flat; _startStop.BackColor = Color.FromArgb(33, 160, 72); _startStop.ForeColor = Color.White;
+            if (_onRunning != null) _onRunning(true);
+        }
+
+        private void StopServer()
+        {
+            try { if (_srv != null) _srv.Stop(); } catch { }
+            try { if (_temp != null) _temp.Dispose(); } catch { }
+            _srv = null; _temp = null;
+            bool was = _running;
+            if (_running) AppendLog("Stopped.");
+            _running = false; _startStop.Text = "Start"; Fields(true);
+            _startStop.FlatStyle = FlatStyle.Standard; _startStop.UseVisualStyleBackColor = true;
+            _startStop.BackColor = SystemColors.Control; _startStop.ForeColor = SystemColors.ControlText;
+            if (was && _onRunning != null) _onRunning(false);
+        }
+
+        private void Fields(bool on) { _srvIp.Enabled = _mask.Enabled = _poolA.Enabled = _poolB.Enabled = on; }
+
+        private void AppendLog(string s)
+        {
+            if (IsDisposed) return;
+            try
+            {
+                if (InvokeRequired) { BeginInvoke((Action)(() => AppendLog(s))); return; }
+                _log.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  " + s + "\r\n");
+            }
+            catch { }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e) { StopServer(); base.OnFormClosing(e); }
+    }
+
+    /// <summary>
+    /// "Is this IP free?" — ARP-probe an address (and ping it) to see whether a device already uses it, before
+    /// you assign it to a camera or your PC. ARP is primary because many cameras ignore ping. Works off-subnet
+    /// too by briefly borrowing a temporary IP in the target's range.
+    /// </summary>
+    public sealed class IpCheckForm : Form
+    {
+        private readonly Func<LocalNic> _nic;
+        private readonly TextBox _ip;
+        private readonly Label _result;
+        private readonly Button _check;
+
+        public IpCheckForm(Func<LocalNic> nic, string prefill)
+        {
+            _nic = nic;
+            Text = "Is this IP free?";
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(392, 156);
+            Font = new Font("Segoe UI", 9f);
+
+            Controls.Add(new Label { Text = "IP address:", AutoSize = true, Location = new Point(14, 18) });
+            _ip = new TextBox { Location = new Point(96, 15), Width = 150, Text = prefill ?? "" };
+            _ip.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Run(); e.SuppressKeyPress = true; } };
+            Controls.Add(_ip);
+            _check = new Button { Text = "Check", Location = new Point(258, 14), Width = 110, Height = 27 };
+            _check.Click += (s, e) => Run();
+            Controls.Add(_check);
+
+            _result = new Label { Text = "Uses the adapter picked in the main window. Checks by ARP (plus ping), since many cameras ignore ping.",
+                                  Location = new Point(14, 58), Size = new Size(364, 84), ForeColor = Color.DimGray };
+            Controls.Add(_result);
+        }
+
+        private void Run()
+        {
+            IPAddress ip;
+            if (!IPAddress.TryParse(_ip.Text.Trim(), out ip)) { Say("Enter a valid IP address.", Color.Firebrick); return; }
+            _check.Enabled = false; Say("Checking " + ip + " …", Color.DimGray);
+            LocalNic nic = _nic != null ? _nic() : null;
+            new Thread(() =>
+            {
+                string mac = ArpProbe(nic, ip);
+                bool ping = mac.Length == 0 && Pingable(ip);
+                string msg; Color col;
+                if (mac.Length > 0) { msg = ip + "  is IN USE\r\n" + mac + "   " + Oui.Vendor(mac); col = Color.Firebrick; }
+                else if (ping) { msg = ip + "  is IN USE  (answered ping)"; col = Color.Firebrick; }
+                else { msg = ip + "  looks FREE — nothing answered.\r\n(A device that's switched off wouldn't answer either.)"; col = Color.FromArgb(33, 160, 72); }
+                try { BeginInvoke((Action)(() => { Say(msg, col); _check.Enabled = true; })); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        private static string ArpProbe(LocalNic nic, IPAddress ip)
+        {
+            if (nic == null) return "";
+            try
+            {
+                bool onsubnet = (NetUtil.IpToUint(ip) & nic.MaskU) == (nic.IpU & nic.MaskU);
+                if (onsubnet) return Arp.Resolve(ip, nic.Ip);
+                IPAddress mask = IPAddress.Parse("255.255.255.0");
+                IPAddress temp = Arp.PickTempAddress(ip, mask);
+                using (var t = Arp.TempIp.Add(nic, temp, mask))
+                {
+                    if (!t.Ok) return "";
+                    return Arp.Resolve(ip, temp);
+                }
+            }
+            catch { return ""; }
+        }
+
+        private static bool Pingable(IPAddress ip)
+        {
+            try { using (var p = new System.Net.NetworkInformation.Ping()) return p.Send(ip, 800).Status == System.Net.NetworkInformation.IPStatus.Success; }
+            catch { return false; }
+        }
+
+        private void Say(string s, Color c) { _result.ForeColor = c; _result.Text = s; }
+    }
+}

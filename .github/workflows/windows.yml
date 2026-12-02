@@ -39,7 +39,7 @@ jobs:
           & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\CameraFinder.exe `
             /win32manifest:windows\src\app.manifest /win32icon:windows\src\app.ico `
             /resource:windows\src\oui.txt.gz,oui `
-            /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll `
+            /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
             $src
           if ($LASTEXITCODE -ne 0) { throw "compile failed" }
 
@@ -58,7 +58,7 @@ jobs:
         run: |
           $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
           & $env:CSC /nologo /target:exe /main:HelperTest /out:out\helpertest.exe /resource:windows\src\oui.txt.gz,oui `
-            /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll `
+            /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
             $src windows\test\HelperTest.cs
           if ($LASTEXITCODE -ne 0) { throw "helper test compile failed" }
           & out\helpertest.exe | Tee-Object -FilePath out\helpertest.txt

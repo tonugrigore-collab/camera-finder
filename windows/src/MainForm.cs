@@ -13,8 +13,10 @@ namespace CamFinder
     public class MainForm : Form
     {
         private ComboBox _nic;
-        private TextBox _user, _pass, _port;
-        public const string Version = "v2.8 (2026-12-02)";   // bump each build so you can tell versions apart
+        private TextBox _pass, _port;
+        private ComboBox _user;          // saved logins (user names only — passwords stay hidden)
+        private Label _loginState;
+        public const string Version = "v2.9 (2026-12-02)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -67,26 +69,59 @@ namespace CamFinder
             top.Controls.Add(lblNic); top.Controls.Add(_nic);
 
             var lblU = new Label { Text = "User", AutoSize = true, Location = new Point(390, 6) };
-            _user = new TextBox { Text = "admin", Location = new Point(390, 24), Width = 110 };
-            var lblP = new Label { Text = "Password", AutoSize = true, Location = new Point(510, 6) };
-            _pass = new TextBox { UseSystemPasswordChar = true, Location = new Point(510, 24), Width = 150 };
+            _user = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(390, 24), Width = 110 };
+            var lblP = new Label { Text = "Password", AutoSize = true, Location = new Point(506, 6) };
+            _pass = new TextBox { UseSystemPasswordChar = true, Location = new Point(506, 24), Width = 110 };
+            var btnLogin = new Button { Text = "Login", Location = new Point(620, 22), Width = 60, Height = 27 };
+            _loginState = new Label { AutoSize = true, Location = new Point(390, 51), ForeColor = Color.DimGray, Text = "Not logged in" };
             top.Controls.Add(lblU); top.Controls.Add(_user); top.Controls.Add(lblP); top.Controls.Add(_pass);
+            top.Controls.Add(btnLogin); top.Controls.Add(_loginState);
+            btnLogin.Click += (s, e) => Login();
+            _pass.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Login(); e.SuppressKeyPress = true; } };
+            _user.SelectionChangeCommitted += (s, e) =>
+            {
+                var li = _user.SelectedItem as LoginItem;
+                if (li == null) return;
+                SetPass(li.L.Password);
+                Settings.Current.Use(li.L);
+                ShowLoggedIn(li.L.User, true);
+            };
+            var forget = new ContextMenuStrip();
+            forget.Items.Add("Forget this saved login", null, (s, e) =>
+            {
+                var li = _user.SelectedItem as LoginItem;
+                if (li == null) return;
+                Settings.Current.Forget(li.L);
+                SetPass("");
+                FillLogins(null);
+                _user.Text = li.L.User;
+                _loginState.Text = "Login forgotten — type a password and press Login";
+            });
+            _user.ContextMenuStrip = forget;
+            _pass.TextChanged += (s, e) =>
+            {
+                if (_settingPass) return;
+                _loginState.Text = "Press Login to use and save this password"; _loginState.ForeColor = Color.DarkOrange;
+            };
+            FillLogins(Settings.Current.Last);
+            if (Settings.Current.Last != null) { SetPass(Settings.Current.Last.Password); ShowLoggedIn(Settings.Current.Last.User, false); }
+            else _user.Text = "admin";
 
-            _arp = new CheckBox { Text = "Deep ARP sweep", Checked = true, AutoSize = true, Location = new Point(675, 26) };
+            _arp = new CheckBox { Text = "Deep ARP sweep", Checked = true, AutoSize = true, Location = new Point(690, 26) };
             top.Controls.Add(_arp);
 
-            _find = new Button { Text = "🔍  Find Cameras", Location = new Point(800, 18), Width = 130, Height = 34 };
+            _find = new Button { Text = "🔍  Find Cameras", Location = new Point(830, 18), Width = 130, Height = 34 };
             _find.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             _find.Click += (s, e) => OnFind();
             top.Controls.Add(_find);
 
             // Editable web port used by "Open in Browser" — fills from the selected device, override for an NVR on a custom port.
-            var lblPort = new Label { Text = "Web port", AutoSize = true, Location = new Point(950, 6) };
-            _port = new TextBox { Location = new Point(950, 24), Width = 72 };
+            var lblPort = new Label { Text = "Web port", AutoSize = true, Location = new Point(980, 6) };
+            _port = new TextBox { Location = new Point(980, 24), Width = 72 };
             _port.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { OpenInBrowser(); e.SuppressKeyPress = true; } };
             top.Controls.Add(lblPort); top.Controls.Add(_port);
 
-            var btnCheck = new Button { Text = "Check IP free…", Location = new Point(1035, 18), Width = 132, Height = 34 };
+            var btnCheck = new Button { Text = "Check IP free…", Location = new Point(1065, 18), Width = 132, Height = 34 };
             btnCheck.Click += (s, e) =>
             {
                 var d = Selected(); var n = SelectedNic();
@@ -224,7 +259,7 @@ namespace CamFinder
             SetStatus("Scanning…");
             Log("Scan started on " + nics.Count + " adapter(s).");
             if (!Pcap.IsInstalled()) Log("Tip: install Npcap (free) to find silent cameras on other subnets.");
-            string scanUser = _user.Text.Trim(), scanPass = _pass.Text;   // for the model / serial lookup
+            string scanUser = UserName(), scanPass = _pass.Text;   // for the model / serial lookup
 
             _scanThread = new Thread(() =>
             {
@@ -388,7 +423,7 @@ namespace CamFinder
             it.SubItems[8].Text = d.Mac;
             it.SubItems[9].Text = d.HttpPort.ToString();
             it.SubItems[10].Text = d.Source;
-            string creds = _user.Text.Trim() + "\n" + _pass.Text;
+            string creds = UserName() + "\n" + _pass.Text;
             it.SubItems[11].Text = reachable ? "ready" : "off-subnet";
             if (!string.IsNullOrEmpty(d.AuthFailedCreds) && d.AuthFailedCreds == creds) it.SubItems[11].Text = "wrong password";
             it.BackColor = reachable ? Color.White : Color.FromArgb(255, 249, 214);
@@ -421,7 +456,7 @@ namespace CamFinder
             var d = Selected(); if (d == null) { Beep(); return; }
             try
             {
-                var f = new LiveForm(d, SelectedNic(), _user.Text.Trim(), _pass.Text);   // in-app live view, no browser plug-in
+                var f = new LiveForm(d, SelectedNic(), UserName(), _pass.Text);   // in-app live view, no browser plug-in
                 f.Show(this); f.Activate(); f.BringToFront();
             }
             catch (Exception ex)
@@ -470,7 +505,7 @@ namespace CamFinder
         // Project: one report from several scans of the same site (cameras that can't all be online at once).
         private void ShowProject()
         {
-            string u = _user.Text.Trim(), p = _pass.Text;
+            string u = UserName(), p = _pass.Text;
             using (var f = new ProjectForm(() => { lock (_lock) return new List<Device>(_devs.Values); }, u, p,
                                            dev => { string e; return EnsureReach(dev, out e); },
                                            list => DetailsPass(u, p, list)))
@@ -490,7 +525,7 @@ namespace CamFinder
                 string k = it.Tag as string; Device d;
                 if (k != null && _devs.TryGetValue(k, out d)) pre.Add(d);
             }
-            string u = _user.Text.Trim(), p = _pass.Text;
+            string u = UserName(), p = _pass.Text;
             using (var f = new ExportForm(all, pre, u, p,
                                           dev => { string e; return EnsureReach(dev, out e); },
                                           list => DetailsPass(u, p, list)))
@@ -709,7 +744,61 @@ namespace CamFinder
             }) { IsBackground = true }.Start();
         }
 
-        private string U() { return SafeRead(() => _user.Text.Trim()); }
+        private string U() { return SafeRead(() => UserName()); }
+
+        // ---- saved logins ----
+
+        private sealed class LoginItem
+        {
+            public SavedLogin L; public string Text;
+            public override string ToString() { return Text; }
+        }
+
+        // The real user name: the list shows "admin (2)" when one name has several saved passwords.
+        private bool _settingPass;
+        private void SetPass(string p) { _settingPass = true; try { _pass.Text = p; } finally { _settingPass = false; } }
+
+        private string UserName()
+        {
+            var li = _user.SelectedItem as LoginItem;
+            if (li != null && _user.Text == li.Text) return li.L.User;
+            return _user.Text.Trim();
+        }
+
+        private void FillLogins(SavedLogin select)
+        {
+            _user.Items.Clear();
+            foreach (var l in Settings.Current.Logins)
+            {
+                var li = new LoginItem { L = l, Text = Settings.Current.Label(l) };
+                _user.Items.Add(li);
+                if (l == select) _user.SelectedItem = li;
+            }
+        }
+
+        private void ShowLoggedIn(string user, bool lookUp)
+        {
+            _loginState.Text = "✓ Logged in as " + user + "  (saved — right-click the name to forget it)";
+            _loginState.ForeColor = Color.FromArgb(33, 130, 60);
+            if (!lookUp) return;
+            List<Device> found;
+            lock (_lock) found = new List<Device>(_devs.Values);
+            if (found.Count == 0 || _scanning) return;
+            // Cameras already found: read model / serial / heads with this login now.
+            string u = UserName(), p = _pass.Text;
+            SetStatus("Logging in to the cameras found…");
+            new Thread(() => { DetailsPass(u, p, null); SetStatus("Login used on the cameras found."); }) { IsBackground = true }.Start();
+        }
+
+        private void Login()
+        {
+            string u = UserName(), p = _pass.Text;
+            if (u.Length == 0 || p.Length == 0) { _loginState.Text = "Type the user name and password, then press Login"; _loginState.ForeColor = Color.Firebrick; return; }
+            var l = Settings.Current.Remember(u, p);
+            FillLogins(l);
+            Log("Logged in as " + u + " (saved).");
+            ShowLoggedIn(u, true);
+        }
         private string P() { return SafeRead(() => _pass.Text); }
         private string SafeRead(Func<string> f)
         {
@@ -1067,6 +1156,11 @@ namespace CamFinder
             Controls.Add(new Label { Text = "Hand out to", AutoSize = true, Location = new Point(14, 184) });
             _poolB = new TextBox { Text = "192.168.1.200", Location = new Point(200, 181), Width = 150 };
             Controls.Add(_srvIp); Controls.Add(_mask); Controls.Add(_poolA); Controls.Add(_poolB);
+            var st = Settings.Current;   // last values used
+            if (st.DhcpServer.Length > 0) _srvIp.Text = st.DhcpServer;
+            if (st.DhcpMask.Length > 0) _mask.Text = st.DhcpMask;
+            if (st.DhcpFrom.Length > 0) _poolA.Text = st.DhcpFrom;
+            if (st.DhcpTo.Length > 0) _poolB.Text = st.DhcpTo;
 
             _startStop = new Button { Text = "Start", Location = new Point(372, 85), Width = 158, Height = 34 };
             _startStop.Click += delegate { Toggle(); };
@@ -1094,6 +1188,7 @@ namespace CamFinder
             if (!IPAddress.TryParse(_srvIp.Text.Trim(), out srv) || !IPAddress.TryParse(_mask.Text.Trim(), out mask)
                 || !IPAddress.TryParse(_poolA.Text.Trim(), out a) || !IPAddress.TryParse(_poolB.Text.Trim(), out b))
             { AppendLog("Check the IP / mask / pool values."); return; }
+            Settings.Current.RememberDhcp(_srvIp.Text.Trim(), _mask.Text.Trim(), _poolA.Text.Trim(), _poolB.Text.Trim());
 
             _temp = Arp.TempIp.Add(_nic, srv, mask);
             if (_temp.Ok) AppendLog("Added " + srv + " to " + _nic.Name + ".");

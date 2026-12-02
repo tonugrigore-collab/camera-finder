@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
@@ -137,13 +138,39 @@ namespace CamFinder
 "</UsernameToken></Security></s:Header>";
         }
 
-        private static string Envelope(string user, string pass, string bodyInner)
+        private static string Envelope(string user, string pass, string bodyInner) { return Envelope(user, pass, bodyInner, TimeSpan.Zero); }
+
+        private static string Envelope(string user, string pass, string bodyInner, TimeSpan clockOffset)
         {
             return
 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
 "<s:Envelope xmlns:s=\"" + NS_S + "\" xmlns:tds=\"" + NS_TDS + "\" xmlns:tt=\"" + NS_TT + "\">" +
-Header(user, pass) +
+Header(user, pass, clockOffset) +
 "<s:Body>" + bodyInner + "</s:Body></s:Envelope>";
+        }
+
+        // camera time − PC time, per camera, remembered for 5 minutes. A fresh camera often still thinks it's 1970,
+        // and ONVIF rejects logins whose timestamp is far from the camera's own clock.
+        private static readonly Dictionary<string, KeyValuePair<DateTime, TimeSpan>> _clock = new Dictionary<string, KeyValuePair<DateTime, TimeSpan>>();
+        private static TimeSpan ClockOffset(Device d)
+        {
+            lock (_clock)
+            {
+                KeyValuePair<DateTime, TimeSpan> c;
+                if (_clock.TryGetValue(d.Ip, out c) && (DateTime.UtcNow - c.Key).TotalMinutes < 5) return c.Value;
+            }
+            TimeSpan off = TimeSpan.Zero;
+            try
+            {
+                int st;
+                string r = Http.Send("POST", ServiceUrl(d), null, null, Envelope(null, null, "<tds:GetSystemDateAndTime/>"),
+                                     "application/soap+xml; charset=utf-8", 5000, out st);
+                DateTime cam;
+                if (st == 200 && Details.TryCameraUtc(r, out cam)) off = cam - DateTime.UtcNow;
+            }
+            catch { }
+            lock (_clock) _clock[d.Ip] = new KeyValuePair<DateTime, TimeSpan>(DateTime.UtcNow, off);
+            return off;
         }
 
         /// <summary>SOAP call to any ONVIF service URL (device or media), signed with the camera's clock.
@@ -160,7 +187,8 @@ Header(user, pass, clockOffset) +
 
         private static string Call(Device d, string user, string pass, string bodyInner, out int status)
         {
-            return Http.Send("POST", ServiceUrl(d), null, null, Envelope(user, pass, bodyInner),
+            TimeSpan off = string.IsNullOrEmpty(user) ? TimeSpan.Zero : ClockOffset(d);
+            return Http.Send("POST", ServiceUrl(d), null, null, Envelope(user, pass, bodyInner, off),
                              "application/soap+xml; charset=utf-8", 8000, out status);
         }
 

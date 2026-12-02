@@ -14,7 +14,7 @@ namespace CamFinder
     {
         private ComboBox _nic;
         private TextBox _user, _pass, _port;
-        public const string Version = "v2.7.1 (2026-12-02)";   // bump each build so you can tell versions apart
+        public const string Version = "v2.7.2 (2026-12-02)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -519,10 +519,8 @@ namespace CamFinder
                 string ip = dlg.IpValue, mask = dlg.MaskValue, gw = dlg.GwValue;
                 RunWithReach(d, "Change IP", () =>
                 {
-                    OpResult r;
-                    if (d.Brand == "Hikvision") { r = Hik.SetIp(d, U(), P(), ip, mask, gw); if (!r.Ok) r = Onvif.SetIp(d, U(), P(), ip, mask, gw); }
-                    else { r = Onvif.SetIp(d, U(), P(), ip, mask, gw); if (!r.Ok && d.Brand == "Hikvision") r = Hik.SetIp(d, U(), P(), ip, mask, gw); }
-                    return r;
+                    // each maker's own method first (Hikvision, Axis, Dahua/Honeywell…), then ONVIF for every other brand
+                    return Details.SetIp(d, U(), P(), ip, mask, gw);
                 });
             }
         }

@@ -81,6 +81,92 @@ namespace CamFinder
             if (d.Heads == 0 && (!string.IsNullOrEmpty(d.Model) || !string.IsNullOrEmpty(d.Serial))) d.Heads = 1;
         }
 
+        // ---- change the camera's IP ------------------------------------------------------------------
+
+        public const string WrongPassword = "The camera rejected the user / password — not retried, so the account can't get locked.";
+
+        /// <summary>Set a camera's static IP: the maker's own method first (Hikvision, Axis, Dahua family),
+        /// then ONVIF for every other brand. A rejected password stops immediately (lock-out safety).</summary>
+        public static OpResult SetIp(Device d, string user, string pass, string ip, string mask, string gw)
+        {
+            string kind = BrandKind(d);
+            OpResult r = null;
+            try
+            {
+                if (kind == "hik") r = Hik.SetIp(d, user, pass, ip, mask, gw);
+                else if (kind == "axis") r = AxisSetIp(d, user, pass, ip, mask, gw ?? "");
+                else if (kind == "dahua") r = DahuaSetIp(d, user, pass, ip, mask, gw ?? "");
+            }
+            catch (Exception ex) { r = OpResult.Bad(ex.Message); }
+            if (r != null && (r.Ok || r.Message == WrongPassword)) return r;
+            // Axis accepts ONVIF only from separate ONVIF users, so ONVIF won't rescue an Axis failure — say what Axis said.
+            if (kind == "axis" && r != null) return r;
+            var o = Onvif.SetIp(d, user, pass, ip, mask, gw);
+            if (o.Ok || r == null) return o;
+            return OpResult.Bad(r.Message + "   (ONVIF also failed: " + o.Message + ")");
+        }
+
+        private static OpResult AxisSetIp(Device d, string u, string p, string ip, string mask, string gw)
+        {
+            int prefix = MaskUtil.PrefixLength(mask);
+            string done = "Axis camera set to " + ip + "/" + prefix + ". It switches over now — run Find again to see it at the new IP.";
+            int st; string r;
+            // AXIS OS 10 and newer: network settings API
+            string json = "{\"apiVersion\":\"1.0\",\"method\":\"setIPv4AddressConfiguration\",\"params\":{\"deviceName\":\"eth0\"," +
+                          "\"configurationMode\":\"static\"" + (gw.Length > 0 ? ",\"staticDefaultRouter\":\"" + gw + "\"" : "") +
+                          ",\"staticAddressConfigurations\":[{\"address\":\"" + ip + "\",\"prefixLength\":" + prefix + "}]}}";
+            try { r = Http.Send("POST", Base(d) + "/axis-cgi/network_settings.cgi", u, p, json, "application/json", 8000, out st); }
+            catch (WebException wex) { return Dropped(wex, done); }
+            if (st == 401) return OpResult.Bad(WrongPassword);
+            if (st == 200 && r.IndexOf("\"error\"", StringComparison.Ordinal) < 0) return OpResult.Good(done);
+            string why1 = st == 200 ? JsonStr(r, "message") : "HTTP " + st;
+
+            // Older AXIS OS: parameter API
+            string q = "/axis-cgi/param.cgi?action=update&Network.BootProto=none" +
+                       "&Network.IPAddress=" + Uri.EscapeDataString(ip) + "&Network.SubnetMask=" + Uri.EscapeDataString(mask) +
+                       (gw.Length > 0 ? "&Network.DefaultRouter=" + Uri.EscapeDataString(gw) : "");
+            try { r = Http.Send("GET", Base(d) + q, u, p, null, null, 8000, out st); }
+            catch (WebException wex) { return Dropped(wex, done); }
+            if (st == 401) return OpResult.Bad(WrongPassword);
+            if (st == 200 && r.Trim().StartsWith("OK", StringComparison.OrdinalIgnoreCase)) return OpResult.Good(done);
+            return OpResult.Bad("The Axis camera refused the change (" + (why1.Length > 0 ? why1 : "network API") + "; " +
+                                (st == 200 ? r.Trim() : "HTTP " + st) + ").");
+        }
+
+        private static OpResult DahuaSetIp(Device d, string u, string p, string ip, string mask, string gw)
+        {
+            string done = "Camera set to " + ip + ". It switches over now — run Find again to see it at the new IP.";
+            int st; string r;
+            string ifc = "eth0";
+            try
+            {
+                r = Http.Send("GET", Base(d) + "/cgi-bin/configManager.cgi?action=getConfig&name=Network", u, p, null, null, 6000, out st);
+                if (st == 401) return OpResult.Bad(WrongPassword);
+                string def = KV(r, "table.Network.DefaultInterface");
+                if (def.Length > 0) ifc = def;
+            }
+            catch (WebException) { }
+            string q = "/cgi-bin/configManager.cgi?action=setConfig" +
+                       "&Network." + ifc + ".IPAddress=" + Uri.EscapeDataString(ip) +
+                       "&Network." + ifc + ".SubnetMask=" + Uri.EscapeDataString(mask) +
+                       (gw.Length > 0 ? "&Network." + ifc + ".DefaultGateway=" + Uri.EscapeDataString(gw) : "") +
+                       "&Network." + ifc + ".DhcpEnable=false";
+            try { r = Http.Send("GET", Base(d) + q, u, p, null, null, 8000, out st); }
+            catch (WebException wex) { return Dropped(wex, done); }
+            if (st == 401) return OpResult.Bad(WrongPassword);
+            if (st == 200 && r.Trim().StartsWith("OK", StringComparison.OrdinalIgnoreCase)) return OpResult.Good(done);
+            return OpResult.Bad("The camera refused the change (" + (st == 200 ? r.Trim() : "HTTP " + st) + ").");
+        }
+
+        // The request reached the camera but the answer never came back: normal when the camera switches IP
+        // before replying. Only a failure to connect at all is a real error.
+        private static OpResult Dropped(WebException wex, string done)
+        {
+            if (wex.Status == WebExceptionStatus.ConnectFailure || wex.Status == WebExceptionStatus.NameResolutionFailure)
+                return OpResult.Bad("Couldn't reach the camera: " + wex.Message);
+            return OpResult.Good(done + " (It switched before answering.)");
+        }
+
         // ---- per-head addresses used by the report ------------------------------------------------
 
         /// <summary>Snapshot URLs to try for head h (1-based): the camera's own ONVIF address first, then native.</summary>

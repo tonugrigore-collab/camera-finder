@@ -17,10 +17,12 @@ namespace CamFinder
         public int Index;           // IPv4 interface index, used for AddIPAddress
         public string Id;           // adapter GUID {XXXX…} — Npcap device name + registry match
         public byte[] MacBytes;     // raw 6-byte MAC, for building ARP frames
+        public bool NoIp;           // connected, but Windows hasn't given it an IPv4 address yet
         public uint IpU { get { return NetUtil.IpToUint(Ip); } }
         public uint MaskU { get { return NetUtil.IpToUint(Mask); } }
         public override string ToString()
         {
+            if (NoIp) return (Name ?? "nic") + "  [no IP yet — the DHCP server can still use it]";
             return (Name ?? "nic") + "  [" + (Ip != null ? Ip.ToString() : "?") + "]";
         }
     }
@@ -55,6 +57,7 @@ namespace CamFinder
                 try { props = ni.GetIPProperties(); } catch { continue; }
                 int idx = -1;
                 try { idx = props.GetIPv4Properties().Index; } catch { continue; }
+                bool any = false;
                 foreach (var ua in props.UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
@@ -73,7 +76,23 @@ namespace CamFinder
                         Mask = mask,
                         Index = idx
                     });
+                    any = true;
                 }
+                // Cable in but no IPv4 yet (a bare camera switch has no DHCP: Windows waits about a minute, then
+                // gives itself 169.254.x.x). List it anyway so the DHCP server / temp IP can still use it.
+                if (!any)
+                    list.Add(new LocalNic
+                    {
+                        Name = ni.Name,
+                        Description = ni.Description,
+                        Mac = FormatMac(ni.GetPhysicalAddress().GetAddressBytes()),
+                        MacBytes = ni.GetPhysicalAddress().GetAddressBytes(),
+                        Id = ni.Id,
+                        Ip = IPAddress.Any,                          // 0.0.0.0 — matches no camera subnet
+                        Mask = IPAddress.Parse("255.255.255.255"),
+                        Index = idx,
+                        NoIp = true
+                    });
             }
             return list;
         }

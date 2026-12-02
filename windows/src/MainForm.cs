@@ -14,7 +14,7 @@ namespace CamFinder
     {
         private ComboBox _nic;
         private TextBox _user, _pass, _port;
-        public const string Version = "v2.7 (2026-12-01)";   // bump each build so you can tell versions apart
+        public const string Version = "v2.7.1 (2026-12-02)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -156,12 +156,39 @@ namespace CamFinder
 
         private void PopulateNics()
         {
-            _nic.Items.Clear();
-            foreach (var n in NetUtil.LocalNics()) _nic.Items.Add(n);
-            if (_nic.Items.Count > 0) _nic.SelectedIndex = 0;
+            RefreshNics();
+            // Keep the list current: a cable plugged in, an adapter getting its IP (or 169.254.x.x a minute later),
+            // a temp IP added… Windows tells us, and opening the dropdown re-reads it too.
+            var t = new System.Windows.Forms.Timer { Interval = 700 };
+            t.Tick += (s, e) => { t.Stop(); if (!_nic.DroppedDown) RefreshNics(); };
+            NetworkChange.NetworkAddressChanged += (s, e) => Ui(() => { t.Stop(); t.Start(); });
+            NetworkChange.NetworkAvailabilityChanged += (s, e) => Ui(() => { t.Stop(); t.Start(); });
+            _nic.DropDown += (s, e) => RefreshNics();
             Oui.EnsureLoaded();
             Log("Camera Finder " + Version + " started.");
             Log(Oui.Loaded ? "Vendor database loaded." : "Vendor database not found (brand names limited).");
+        }
+
+        // Re-read the adapters, keeping the one you picked (same adapter, and same IP when it still has it).
+        private void RefreshNics()
+        {
+            var cur = _nic.SelectedItem as LocalNic;
+            var nics = NetUtil.LocalNics();
+            int pick = -1;
+            if (cur != null)
+            {
+                pick = nics.FindIndex(n => n.Id == cur.Id && n.Ip != null && n.Ip.Equals(cur.Ip));
+                if (pick < 0) pick = nics.FindIndex(n => n.Id == cur.Id && !n.NoIp);
+                if (pick < 0) pick = nics.FindIndex(n => n.Id == cur.Id);
+            }
+            bool same = nics.Count == _nic.Items.Count;
+            for (int i = 0; same && i < nics.Count; i++) same = nics[i].ToString() == _nic.Items[i].ToString();
+            if (same) return;                                       // nothing changed — leave the box alone
+            _nic.BeginUpdate();
+            _nic.Items.Clear();
+            foreach (var n in nics) _nic.Items.Add(n);
+            if (nics.Count > 0) _nic.SelectedIndex = pick >= 0 ? pick : 0;
+            _nic.EndUpdate();
         }
 
         private LocalNic SelectedNic() { return _nic.SelectedItem as LocalNic; }
@@ -178,7 +205,11 @@ namespace CamFinder
         {
             var nics = new List<LocalNic>();
             foreach (var o in _nic.Items) nics.Add((LocalNic)o);   // probe on every adapter
-            if (nics.Count == 0) { MessageBox.Show(this, "No active network adapter found.", "Camera Finder"); return; }
+            if (nics.Count == 0) { MessageBox.Show(this, "No connected network adapter found — plug the cable into the camera switch (or turn on Wi-Fi), then try again.", "Camera Finder"); return; }
+            var cur = SelectedNic();
+            if (cur != null && cur.NoIp)
+                Log(cur.Name + " has no IP yet. Windows gives itself one (169.254.x.x) about a minute after the cable goes in — " +
+                    "or start the DHCP server: it puts 192.168.1.1 on this adapter and hands cameras an IP.");
             _localIps.Clear();
             foreach (var n in nics) _localIps.Add(n.Ip.ToString());   // so we can drop the technician's own machine
 

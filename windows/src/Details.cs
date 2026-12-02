@@ -41,6 +41,7 @@ namespace CamFinder
             if (b.Contains("dahua") || b.Contains("honeywell") || b.Contains("amcrest") || b.Contains("lorex") || b.Contains("alerton")) return "dahua";
             if (b.Contains("uniview")) return "uniview";
             if (b.Contains("hanwha") || b.Contains("wisenet") || b.Contains("samsung techwin")) return "hanwha";
+            if (b.Contains("reolink")) return "reolink";
             return "";
         }
 
@@ -96,6 +97,7 @@ namespace CamFinder
                 if (kind == "hik") r = Hik.SetIp(d, user, pass, ip, mask, gw);
                 else if (kind == "axis") r = AxisSetIp(d, user, pass, ip, mask, gw ?? "");
                 else if (kind == "dahua") r = DahuaSetIp(d, user, pass, ip, mask, gw ?? "");
+                else if (kind == "reolink") r = ReolinkSetIp(d, user, pass, ip, mask, gw ?? "");
             }
             catch (Exception ex) { r = OpResult.Bad(ex.Message); }
             if (r != null && (r.Ok || r.Message == WrongPassword)) return r;
@@ -158,9 +160,38 @@ namespace CamFinder
             return OpResult.Bad("The camera refused the change (" + (st == 200 ? r.Trim() : "HTTP " + st) + ").");
         }
 
+        // Reolink's own API (ONVIF is off by default on many Reolink models): log in for a token, read the current
+        // network settings, send them back as static with the new address (keeping its DNS settings).
+        private static OpResult ReolinkSetIp(Device d, string u, string p, string ip, string mask, string gw)
+        {
+            string done = "Camera set to " + ip + ". It switches over now — run Find again to see it at the new IP.";
+            int st; string r;
+            string login = "[{\"cmd\":\"Login\",\"param\":{\"User\":{\"Version\":\"0\",\"userName\":\"" + JsonEsc(u) +
+                           "\",\"password\":\"" + JsonEsc(p) + "\"}}}]";
+            try { r = Http.Send("POST", Base(d) + "/cgi-bin/api.cgi?cmd=Login", null, null, login, "application/json", 8000, out st); }
+            catch (WebException) { return null; }
+            if (st != 200) return null;                                    // not Reolink's API — let ONVIF try
+            var tok = Regex.Match(r, "\"Token\"\\s*:\\s*\\{[^}]*\"name\"\\s*:\\s*\"([^\"]+)\"");
+            if (!tok.Success) return r.IndexOf("\"code\"", StringComparison.Ordinal) >= 0 ? OpResult.Bad(WrongPassword) : null;
+            string t = tok.Groups[1].Value;
+            try { r = Http.Send("POST", Base(d) + "/cgi-bin/api.cgi?cmd=GetLocalLink&token=" + t, null, null,
+                                "[{\"cmd\":\"GetLocalLink\",\"action\":0,\"param\":{}}]", "application/json", 8000, out st); }
+            catch (WebException) { r = ""; }
+            var dns = Regex.Match(r ?? "", "\"dns\"\\s*:\\s*(\\{[^}]*\\})");
+            string dnsJson = dns.Success ? dns.Groups[1].Value : "{\"auto\":0,\"dns1\":\"" + (gw.Length > 0 ? gw : "8.8.8.8") + "\",\"dns2\":\"8.8.8.8\"}";
+            string set = "[{\"cmd\":\"SetLocalLink\",\"action\":0,\"param\":{\"LocalLink\":{\"type\":\"Static\",\"static\":{\"ip\":\"" + ip +
+                         "\",\"mask\":\"" + mask + "\",\"gateway\":\"" + (gw.Length > 0 ? gw : ip) + "\"},\"dns\":" + dnsJson + "}}}]";
+            try { r = Http.Send("POST", Base(d) + "/cgi-bin/api.cgi?cmd=SetLocalLink&token=" + t, null, null, set, "application/json", 8000, out st); }
+            catch (WebException wex) { return Dropped(wex, done); }
+            if (st == 200 && Regex.IsMatch(r, "\"code\"\\s*:\\s*0")) return OpResult.Good(done);
+            return OpResult.Bad("The Reolink camera refused the change (" + (st == 200 ? r.Trim() : "HTTP " + st) + ").");
+        }
+
+        private static string JsonEsc(string s) { return (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
+
         // The request reached the camera but the answer never came back: normal when the camera switches IP
         // before replying. Only a failure to connect at all is a real error.
-        private static OpResult Dropped(WebException wex, string done)
+        internal static OpResult Dropped(WebException wex, string done)
         {
             if (wex.Status == WebExceptionStatus.ConnectFailure || wex.Status == WebExceptionStatus.NameResolutionFailure)
                 return OpResult.Bad("Couldn't reach the camera: " + wex.Message);

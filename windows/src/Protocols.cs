@@ -105,10 +105,13 @@ namespace CamFinder
         private const string NS_TDS = "http://www.onvif.org/ver10/device/wsdl";
         private const string NS_TT = "http://www.onvif.org/ver10/schema";
 
+        // The camera's own ONVIF address (always pointed at the IP we found — some report a stale one),
+        // else the standard path on the camera's web port.
         public static string ServiceUrl(Device d)
         {
-            if (!string.IsNullOrEmpty(d.OnvifXAddr)) return d.OnvifXAddr;
-            return "http://" + d.Ip + "/onvif/device_service";
+            if (!string.IsNullOrEmpty(d.OnvifXAddr)) return Details.Rehost(d.OnvifXAddr, d);
+            int port = d.HttpPort > 0 ? d.HttpPort : 80;
+            return (port == 443 ? "https://" : "http://") + d.Ip + ((port == 80 || port == 443) ? "" : ":" + port) + "/onvif/device_service";
         }
 
         private static string Header(string user, string pass) { return Header(user, pass, TimeSpan.Zero); }
@@ -188,8 +191,12 @@ Header(user, pass, clockOffset) +
         private static string Call(Device d, string user, string pass, string bodyInner, out int status)
         {
             TimeSpan off = string.IsNullOrEmpty(user) ? TimeSpan.Zero : ClockOffset(d);
-            return Http.Send("POST", ServiceUrl(d), null, null, Envelope(user, pass, bodyInner, off),
-                             "application/soap+xml; charset=utf-8", 8000, out status);
+            string env = Envelope(user, pass, bodyInner, off);
+            string r = Http.Send("POST", ServiceUrl(d), null, null, env, "application/soap+xml; charset=utf-8", 8000, out status);
+            // Some cameras want an HTTP Digest login on top of (or instead of) the ONVIF WS-Security header.
+            if (status == 401 && !string.IsNullOrEmpty(user))
+                r = Http.Send("POST", ServiceUrl(d), user, pass, env, "application/soap+xml; charset=utf-8", 8000, out status);
+            return r;
         }
 
         public static OpResult GetInfo(Device d, string user, string pass)
@@ -209,32 +216,60 @@ Header(user, pass, clockOffset) +
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
 
+        public const string OnvifLoginRefused =
+            "The camera refused the user / password for ONVIF. Some brands keep ONVIF on a separate user (Bosch, Avigilon, " +
+            "Hikvision on new firmware…) — add an ONVIF user in the camera's web page (Open in Browser), or change the IP there.";
+
         public static OpResult SetIp(Device d, string user, string pass, string ip, string mask, string gw)
         {
-            try
+            int prefix = MaskUtil.PrefixLength(mask);
+            string done = "IP set to " + ip + "/" + prefix + " via ONVIF.";
+            int st; string r;
+            try { r = Call(d, user, pass, "<tds:GetNetworkInterfaces/>", out st); }
+            catch (WebException wex)
             {
-                int st;
-                string r = Call(d, user, pass, "<tds:GetNetworkInterfaces/>", out st);
-                string token = AttrToken(r);
-                if (string.IsNullOrEmpty(token)) token = "eth0";
-                int prefix = MaskUtil.PrefixLength(mask);
-                string set =
+                return OpResult.Bad("Couldn't reach ONVIF on this camera (" + wex.Message + "). ONVIF may be turned off — " +
+                                    "enable it in the camera's web page (Open in Browser), or change the IP there.");
+            }
+            if (IsAuthFault(r, st)) return OpResult.Bad(OnvifLoginRefused);
+            if (st != 200)
+                return OpResult.Bad("ONVIF isn't answering on this camera (" + Fault(r, st) + "). It may be turned off — " +
+                                    "enable ONVIF in the camera's web page, or change the IP there.");
+            string token = AttrToken(r);
+            if (string.IsNullOrEmpty(token)) token = "eth0";
+
+            // Gateway first: once the IP changes, the camera stops answering on its old address.
+            if (!string.IsNullOrEmpty(gw))
+            {
+                int st2;
+                try { Call(d, user, pass, "<tds:SetNetworkDefaultGateway><tds:IPv4Address>" + Esc(gw) +
+                                          "</tds:IPv4Address></tds:SetNetworkDefaultGateway>", out st2); } catch { }
+            }
+            string set =
 "<tds:SetNetworkInterfaces><tds:InterfaceToken>" + Esc(token) + "</tds:InterfaceToken>" +
 "<tds:NetworkInterface><tt:Enabled>true</tt:Enabled>" +
 "<tt:IPv4><tt:Enabled>true</tt:Enabled>" +
 "<tt:Manual><tt:Address>" + Esc(ip) + "</tt:Address><tt:PrefixLength>" + prefix + "</tt:PrefixLength></tt:Manual>" +
 "<tt:DHCP>false</tt:DHCP></tt:IPv4></tds:NetworkInterface></tds:SetNetworkInterfaces>";
-                r = Call(d, user, pass, set, out st);
-                if (st != 200) return OpResult.Bad("Set IP failed: " + Fault(r, st));
-                if (!string.IsNullOrEmpty(gw))
-                {
-                    int st2;
-                    Call(d, user, pass, "<tds:SetNetworkDefaultGateway><tds:IPv4Address>" + Esc(gw) +
-                                        "</tds:IPv4Address></tds:SetNetworkDefaultGateway>", out st2);
-                }
-                return OpResult.Good("IP set to " + ip + "/" + prefix + " via ONVIF. The camera may reboot to apply.");
+            try { r = Call(d, user, pass, set, out st); }
+            catch (WebException wex) { return Details.Dropped(wex, done + " It switches over now — run Find again to see it at the new IP."); }
+            if (IsAuthFault(r, st)) return OpResult.Bad(OnvifLoginRefused);
+            if (st != 200) return OpResult.Bad("The camera refused the new IP: " + Fault(r, st));
+
+            // Many cameras only apply the new address after a restart, and say so.
+            if (System.Text.RegularExpressions.Regex.IsMatch(r ?? "", "<(?:\\w+:)?RebootNeeded>\\s*true", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                int st3;
+                try { Call(d, user, pass, "<tds:SystemReboot/>", out st3); } catch { }
+                return OpResult.Good(done + " The camera is restarting to apply it — give it a minute, then run Find again.");
             }
-            catch (Exception ex) { return OpResult.Bad(ex.Message); }
+            return OpResult.Good(done + " Run Find again to see it at the new IP.");
+        }
+
+        private static bool IsAuthFault(string r, int st)
+        {
+            return st == 401 || (st >= 400 && System.Text.RegularExpressions.Regex.IsMatch(r ?? "",
+                   "NotAuthorized|not authorized|authority failure|Sender not Authorized", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         }
 
         public static OpResult FactoryReset(Device d, string user, string pass, bool hard)
@@ -308,10 +343,20 @@ Header(user, pass, clockOffset) +
 "<ipAddress>" + ip + "</ipAddress><subnetMask>" + mask + "</subnetMask>" +
 "<DefaultGateway><ipAddress>" + (string.IsNullOrEmpty(gw) ? ip : gw) + "</ipAddress></DefaultGateway>" +
 "</IPAddress>";
-                int st; string r = Http.Send("PUT", Url(d, "/ISAPI/System/Network/interfaces/1/ipAddress"),
-                                             user, pass, body, "application/xml", 8000, out st);
-                return st == 200 ? OpResult.Good("IP set to " + ip + " via Hikvision ISAPI.")
-                                 : OpResult.Bad("ISAPI set IP: HTTP " + st + " " + Tag(r, "statusString"));
+                string done = "IP set to " + ip + " via Hikvision ISAPI.";
+                int st; string r;
+                try { r = Http.Send("PUT", Url(d, "/ISAPI/System/Network/interfaces/1/ipAddress"), user, pass, body, "application/xml", 8000, out st); }
+                catch (WebException wex) { return Details.Dropped(wex, done + " It switches over now — run Find again to see it at the new IP."); }
+                if (st == 401) return OpResult.Bad(Details.WrongPassword);
+                if (st != 200) return OpResult.Bad("ISAPI set IP: HTTP " + st + " " + Tag(r, "statusString"));
+                // Some models answer "reboot required" and only switch after a restart.
+                if (r.IndexOf("rebootRequired", StringComparison.OrdinalIgnoreCase) >= 0 || Tag(r, "statusCode") == "7")
+                {
+                    int st2;
+                    try { Http.Send("PUT", Url(d, "/ISAPI/System/reboot"), user, pass, "", "application/xml", 8000, out st2); } catch { }
+                    return OpResult.Good(done + " The camera is restarting to apply it — give it a minute, then run Find again.");
+                }
+                return OpResult.Good(done + " Run Find again to see it at the new IP.");
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }

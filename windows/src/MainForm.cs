@@ -14,7 +14,7 @@ namespace CamFinder
     {
         private ComboBox _nic;
         private TextBox _user, _pass, _port;
-        public const string Version = "v2.7.2 (2026-12-02)";   // bump each build so you can tell versions apart
+        public const string Version = "v2.7.3 (2026-12-02)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;

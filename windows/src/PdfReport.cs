@@ -23,6 +23,11 @@ namespace CamFinder
 
         public static byte[] Build(List<string> cols, List<Device> devs, IDictionary<string, List<string>> snaps)
         {
+            return Build(cols, devs, new ReportData { SnapOf = d => { List<string> l; return snaps != null && snaps.TryGetValue(d.Key, out l) ? l : null; } });
+        }
+
+        public static byte[] Build(List<string> cols, List<Device> devs, ReportData data)
+        {
             // ---- images ----
             var imgs = new List<Img>();
             var devImgs = new Dictionary<Device, List<Img>>();      // per device, per head (null = no picture)
@@ -30,8 +35,8 @@ namespace CamFinder
             bool snapCol = cols.Contains(ExportForm.SnapCol);
             foreach (var d in devs)
             {
-                List<string> list;
-                if (!snapCol || snaps == null || !snaps.TryGetValue(d.Key, out list) || list == null || list.Count == 0) continue;
+                List<string> list = snapCol ? data.SnapOf(d) : null;
+                if (list == null || list.Count == 0) continue;
                 var row = new List<Img>();
                 foreach (var b64 in list)
                 {
@@ -61,7 +66,7 @@ namespace CamFinder
             {
                 if (cols[i] == ExportForm.SnapCol) { widths[i] = snapW; fixedW += snapW; continue; }
                 float w = Width(Header(cols[i]), true, FS);
-                foreach (var d in devs) w = Math.Max(w, Width(ExportForm.Val(d, cols[i]), false, FS));
+                foreach (var d in devs) w = Math.Max(w, Width(data.Cell(d, cols[i]), false, FS));
                 widths[i] = Math.Max(28f, w + 2 * PADX + 1f);
                 textNatural += widths[i];
             }
@@ -106,7 +111,7 @@ namespace CamFinder
                 for (int i = 0; i < nc; i++)
                 {
                     if (cols[i] == ExportForm.SnapCol) { h = Math.Max(h, SnapHeight(devImgs, d)); continue; }
-                    lines[i] = Wrap(ExportForm.Val(d, cols[i]), widths[i] - 2 * PADX, false);
+                    lines[i] = Wrap(data.Cell(d, cols[i]), widths[i] - 2 * PADX, false);
                     h = Math.Max(h, lines[i].Count * LH);
                 }
                 rowLines.Add(lines);
@@ -153,8 +158,9 @@ namespace CamFinder
                 float top = PH - M;
                 if (p == 0)
                 {
-                    Text(c, M, top - 15, "Camera Finder — device report", true, 15f, 0f);
-                    Text(c, M, top - 28, date + "  ·  " + devs.Count + (devs.Count == 1 ? " device" : " devices"), false, 9f, 0.4f);
+                    Text(c, M, top - 15, data.Title, true, 15f, 0f);
+                    Text(c, M, top - 28, date + "  ·  " + devs.Count + (devs.Count == 1 ? " device" : " devices") +
+                                         (string.IsNullOrEmpty(data.Subtitle) ? "" : "  ·  " + data.Subtitle), false, 9f, 0.4f);
                     top -= titleH;
                 }
                 // header row
@@ -173,8 +179,12 @@ namespace CamFinder
                 foreach (int r in pages[p])
                 {
                     var d = devs[r]; float h = rowH[r];
-                    if ((zebra++ & 1) == 1)
+                    bool bad = data.IsConflict(d), chg = !bad && data.IsChanged(d);
+                    if (bad || chg)       // red = same IP on two devices, yellow = IP changed between parts
+                        c.Append(bad ? "1 0.84 0.84 rg\n" : "1 0.957 0.8 rg\n").Append(F(M)).Append(' ').Append(F(top - h)).Append(' ').Append(F(avail)).Append(' ').Append(F(h)).Append(" re f\n");
+                    else if ((zebra & 1) == 1)
                         c.Append("0.985 g\n").Append(F(M)).Append(' ').Append(F(top - h)).Append(' ').Append(F(avail)).Append(' ').Append(F(h)).Append(" re f\n");
+                    zebra++;
                     x = M;
                     for (int i = 0; i < nc; i++)
                     {
@@ -339,6 +349,7 @@ namespace CamFinder
                 else if (c == 0x2018) o.Add(0x91); else if (c == 0x201C) o.Add(0x93);
                 else if (c == 0x201D) o.Add(0x94); else if (c == 0x2022) o.Add(0x95);
                 else if (c == 0x20AC) o.Add(0x80);
+                else if (c == 0x2192) { o.Add((byte)'-'); o.Add((byte)'>'); }
                 else if (c == 0x0219 || c == 0x015F) o.Add((byte)'s'); else if (c == 0x0218 || c == 0x015E) o.Add((byte)'S');
                 else if (c == 0x021B || c == 0x0163) o.Add((byte)'t'); else if (c == 0x021A || c == 0x0162) o.Add((byte)'T');
                 else if (c == 0x0103) o.Add((byte)'a'); else if (c == 0x0102) o.Add((byte)'A');

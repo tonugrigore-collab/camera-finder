@@ -30,11 +30,11 @@ namespace CamFinder
         // All exportable columns, in report order, with their default-checked state.
         private static readonly string[] ColNames =
             { SnapCol, "IP", "Vendor (from MAC)", "Brand", "Type", "Model", "Heads", "Serial", "Name", "MAC",
-              "Web port", "Found by", "Status", "Subnet mask", "Gateway" };
+              "Web port", "Found by", "Status", "Subnet mask", "Gateway", "Notes" };
 
         // Remembered across opens within the session.
         private static bool[] _colChecked = { true, true, false, true, false, true, true, true, false, true,
-                                              false, false, false, false, false };
+                                              false, false, false, false, false, true };
         private static int _lastFormat = 0; // 0 = PDF, 1 = CSV, 2 = HTML
 
         private readonly List<Device> _all;
@@ -47,14 +47,16 @@ namespace CamFinder
         private readonly Label _status = new Label();
         private readonly Button _export, _cancel, _selAll, _selNone;
         private volatile bool _abort;
+        private readonly ReportData _project;   // set when exporting a saved project (pictures/serials already saved)
 
         public ExportForm(List<Device> all, List<Device> preselected, string user, string pass,
-                          Func<Device, bool> ensureReach, Action<List<Device>> runDetails)
+                          Func<Device, bool> ensureReach, Action<List<Device>> runDetails, ReportData project = null)
         {
             _all = all.OrderBy(d => d.Ip, new IpComparer()).ToList();
             _user = user ?? ""; _pass = pass ?? ""; _ensureReach = ensureReach; _runDetails = runDetails;
+            _project = project;
 
-            Text = "Export report";
+            Text = project != null ? "Export project report" : "Export report";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = false; MaximizeBox = false;
@@ -93,7 +95,9 @@ namespace CamFinder
             _fmt.SelectedIndex = _lastFormat;
 
             _status.Location = new Point(14, 386); _status.Size = new Size(610, 24);
-            _status.Text = "Model / serial / snapshots use the User / Password at the top of the main window.";
+            _status.Text = project != null
+                ? "Uses the model / serial / pictures saved in the project — the cameras don't need to be online."
+                : "Model / serial / snapshots use the User / Password at the top of the main window.";
             _status.ForeColor = Color.DimGray;
 
             // ---- Buttons ----
@@ -121,6 +125,8 @@ namespace CamFinder
             int fmt = _lastFormat;                                  // 0 PDF, 1 CSV, 2 HTML
             bool snap = fmt != 1 && cols.Contains(SnapCol);
             if (fmt == 1) cols.Remove(SnapCol);                     // a CSV is text only — no pictures
+            var noteSrc = _project ?? new ReportData();
+            if (cols.Contains("Notes") && !devs.Any(d => !string.IsNullOrEmpty(noteSrc.NoteOf(d)))) cols.Remove("Notes");   // only when there are notes
             if (cols.Count == 0) { MessageBox.Show(this, "Pick at least one column.", "Export"); return; }
 
             string path;
@@ -133,10 +139,13 @@ namespace CamFinder
                 path = sfd.FileName;
             }
 
+            // A saved project already has everything — no need to reach the cameras.
+            if (_project != null) { Write(path, fmt, cols, devs, _project); return; }
+
             // Ask the cameras for model / serial / heads first (needs the password), then grab pictures.
             var cams = devs.Where(Details.LooksLikeCamera).ToList();
             bool lookup = _pass.Length > 0 && cams.Count > 0;
-            if (!lookup && !snap) { Write(path, fmt, cols, devs, null); return; }
+            if (!lookup && !snap) { Write(path, fmt, cols, devs, new ReportData()); return; }
 
             // Off-subnet cameras: borrow a temp IP for their subnet (same as Open in Browser) — on the UI thread.
             if (_ensureReach != null) foreach (var d in cams) { try { _ensureReach(d); } catch { } }
@@ -172,19 +181,19 @@ namespace CamFinder
                 Ui(() =>
                 {
                     _status.Text = snap ? "Got pictures from " + snaps.Count + " of " + cams.Count + " cameras. Writing report…" : "Writing report…";
-                    Write(path, fmt, cols, devs, snaps);
+                    Write(path, fmt, cols, devs, new ReportData { SnapOf = d => { List<string> l; return snaps.TryGetValue(d.Key, out l) ? l : null; } });
                 });
             }) { IsBackground = true, Name = "export" };
             work.Start();
         }
 
-        private void Write(string path, int fmt, List<string> cols, List<Device> devs, IDictionary<string, List<string>> snaps)
+        private void Write(string path, int fmt, List<string> cols, List<Device> devs, ReportData data)
         {
             try
             {
-                if (fmt == 0) File.WriteAllBytes(path, PdfReport.Build(cols, devs, snaps));
-                else if (fmt == 1) File.WriteAllText(path, BuildCsv(cols, devs), new UTF8Encoding(true)); // BOM so Excel reads UTF-8
-                else File.WriteAllText(path, BuildHtml(cols, devs, snaps), Encoding.UTF8);
+                if (fmt == 0) File.WriteAllBytes(path, PdfReport.Build(cols, devs, data));
+                else if (fmt == 1) File.WriteAllText(path, BuildCsv(cols, devs, data), new UTF8Encoding(true)); // BOM so Excel reads UTF-8
+                else File.WriteAllText(path, BuildHtml(cols, devs, data), Encoding.UTF8);
                 try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
                 DialogResult = DialogResult.OK; Close();
             }
@@ -328,16 +337,23 @@ namespace CamFinder
 
         // ---- Report builders -------------------------------------------------------------------
 
-        private static string BuildCsv(List<string> cols, List<Device> devs)
+        private static string BuildCsv(List<string> cols, List<Device> devs) { return BuildCsv(cols, devs, new ReportData()); }
+
+        private static string BuildCsv(List<string> cols, List<Device> devs, ReportData data)
         {
             var sb = new StringBuilder();
             sb.AppendLine(string.Join(",", cols.Select(Csv)));
             foreach (var d in devs)
-                sb.AppendLine(string.Join(",", cols.Select(c => Csv(Val(d, c)))));
+                sb.AppendLine(string.Join(",", cols.Select(c => Csv(data.Cell(d, c)))));
             return sb.ToString();
         }
 
         private static string BuildHtml(List<string> cols, List<Device> devs, IDictionary<string, List<string>> snaps)
+        {
+            return BuildHtml(cols, devs, new ReportData { SnapOf = d => { List<string> l; return snaps != null && snaps.TryGetValue(d.Key, out l) ? l : null; } });
+        }
+
+        private static string BuildHtml(List<string> cols, List<Device> devs, ReportData data)
         {
             var sb = new StringBuilder();
             sb.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>Camera Finder report</title><style>");
@@ -350,21 +366,23 @@ namespace CamFinder
             sb.Append("td.snap .grid{display:flex;flex-wrap:wrap;gap:4px;width:204px}td.snap .grid img,td.snap .grid .none{width:98px}");
             sb.Append("td.snap .grid .none{height:55px;background:#eee;color:#999;font-size:11px;display:flex;align-items:center;justify-content:center;border-radius:3px}");
             sb.Append("td.nosnap{color:#999;text-align:center}");
+            sb.Append("tr.conflict td{background:#ffd6d6 !important}tr.changed td{background:#fff4cc !important}");
             sb.Append("tr{page-break-inside:avoid}@media print{body{margin:10px}}</style></head><body>");
-            sb.Append("<h1>Camera Finder — device report</h1>");
-            sb.Append("<div class=\"sub\">" + Html(DateTime.Now.ToString("yyyy-MM-dd HH:mm")) + " · " + devs.Count + " device" + (devs.Count == 1 ? "" : "s") + "</div>");
+            sb.Append("<h1>" + Html(data.Title) + "</h1>");
+            sb.Append("<div class=\"sub\">" + Html(DateTime.Now.ToString("yyyy-MM-dd HH:mm")) + " · " + devs.Count + " device" + (devs.Count == 1 ? "" : "s") +
+                      (string.IsNullOrEmpty(data.Subtitle) ? "" : " · " + Html(data.Subtitle)) + "</div>");
             sb.Append("<table><thead><tr>");
             foreach (var c in cols) sb.Append("<th>" + Html(c == SnapCol ? "Snapshot" : c) + "</th>");
             sb.Append("</tr></thead><tbody>");
             foreach (var d in devs)
             {
-                sb.Append("<tr>");
+                sb.Append(data.IsConflict(d) ? "<tr class=\"conflict\">" : data.IsChanged(d) ? "<tr class=\"changed\">" : "<tr>");
                 foreach (var c in cols)
                 {
                     if (c == SnapCol)
                     {
-                        List<string> list;
-                        if (snaps == null || !snaps.TryGetValue(d.Key, out list) || list.Count == 0)
+                        List<string> list = data.SnapOf(d);
+                        if (list == null || list.Count == 0 || !list.Exists(x => x != null))
                             sb.Append("<td class=\"snap nosnap\">—</td>");
                         else if (list.Count == 1)
                             sb.Append("<td class=\"snap\"><img alt=\"" + Html(d.Ip) + "\" src=\"data:image/jpeg;base64," + list[0] + "\"></td>");
@@ -378,7 +396,7 @@ namespace CamFinder
                             sb.Append("</div></td>");
                         }
                     }
-                    else sb.Append("<td>" + Html(Val(d, c)) + "</td>");
+                    else sb.Append("<td>" + Html(data.Cell(d, c)) + "</td>");
                 }
                 sb.Append("</tr>");
             }
@@ -453,5 +471,19 @@ namespace CamFinder
                 return string.Compare(a, b, StringComparison.Ordinal);
             }
         }
+    }
+
+    /// <summary>What a report is built from besides the device list: title, pictures, notes and highlights.
+    /// Live export: pictures just grabbed. Project export: what was saved with each part.</summary>
+    public class ReportData
+    {
+        public string Title = "Camera Finder — device report";
+        public string Subtitle = "";
+        public Func<Device, List<string>> SnapOf = d => null;
+        public Func<Device, string> NoteOf = d => "";
+        public Func<Device, bool> IsConflict = d => false;   // red: same IP, different devices
+        public Func<Device, bool> IsChanged = d => false;    // yellow: IP changed between parts
+
+        public string Cell(Device d, string col) { return col == "Notes" ? (NoteOf(d) ?? "") : ExportForm.Val(d, col); }
     }
 }

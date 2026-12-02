@@ -14,7 +14,7 @@ namespace CamFinder
     {
         private ComboBox _nic;
         private TextBox _user, _pass, _port;
-        public const string Version = "v2.7.3 (2026-12-02)";   // bump each build so you can tell versions apart
+        public const string Version = "v2.8 (2026-12-02)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -117,17 +117,21 @@ namespace CamFinder
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 104, Padding = new Padding(8) };
             Controls.Add(bottom);
 
-            _open = MakeBtn(bottom, "Open in Browser", 10, 8, 140); _open.Click += (s, e) => OpenInBrowser();
-            _changeIp = MakeBtn(bottom, "Change IP / Settings…", 158, 8, 160); _changeIp.Click += (s, e) => ChangeIp();
-            _reset = MakeBtn(bottom, "Factory Reset…", 326, 8, 130); _reset.Click += (s, e) => FactoryReset();
-            _reboot = MakeBtn(bottom, "Reboot", 464, 8, 90); _reboot.Click += (s, e) => Reboot();
-            _copy = MakeBtn(bottom, "Copy IP", 562, 8, 86); _copy.Click += (s, e) => CopyIp();
-            var btnExport = MakeBtn(bottom, "Export…", 658, 8, 96); btnExport.Click += (s, e) => Export();
-            _help = MakeBtn(bottom, "Locked? Reset help", 656, 8, 150); _help.Click += (s, e) => ResetHelp();
-            _ping = MakeBtn(bottom, "Ping", 812, 8, 92); _ping.Click += (s, e) => PingSelected();
-            _mac = MakeBtn(bottom, "Clone MAC/IP…", 910, 8, 130); _mac.Click += (s, e) => CloneMac();
-            _dhcp = MakeBtn(bottom, "DHCP server…", 1048, 8, 130); _dhcp.Click += (s, e) => ShowDhcp();
-            var btnLive = MakeBtn(bottom, "Live View", 1188, 8, 132); btnLive.Click += (s, e) => LiveSelected();
+            // Bottom row, left to right (fits the window; nothing overlaps)
+            int bx = 10;
+            Func<string, int, Button> B = (t, w) => { var b = MakeBtn(bottom, t, bx, 8, w); bx += w + 6; return b; };
+            _open = B("Open in Browser", 130); _open.Click += (s, e) => OpenInBrowser();
+            _changeIp = B("Change IP…", 110); _changeIp.Click += (s, e) => ChangeIp();
+            _reset = B("Factory Reset…", 120); _reset.Click += (s, e) => FactoryReset();
+            _reboot = B("Reboot", 76); _reboot.Click += (s, e) => Reboot();
+            _copy = B("Copy IP", 76); _copy.Click += (s, e) => CopyIp();
+            _ping = B("Ping", 70); _ping.Click += (s, e) => PingSelected();
+            var btnLive = B("Live View", 100); btnLive.Click += (s, e) => LiveSelected();
+            _mac = B("Clone MAC/IP…", 120); _mac.Click += (s, e) => CloneMac();
+            _dhcp = B("DHCP server…", 120); _dhcp.Click += (s, e) => ShowDhcp();
+            var btnExport = B("Export…", 86); btnExport.Click += (s, e) => Export();
+            var btnProject = B("Project…", 90); btnProject.Click += (s, e) => ShowProject();
+            _help = B("Reset help", 100); _help.Click += (s, e) => ResetHelp();
 
             _log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                                  Location = new Point(10, 44), Width = 920, Height = 50, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom,
@@ -461,6 +465,16 @@ namespace CamFinder
             Log("Added temporary IP " + temp + " on " + sel.Name + " to reach " + d.Ip + " — stays until you close the app");
             SetStatus("Temporary IP " + temp + " added to reach " + d.Ip + ". Removed when you close the app.");
             return true;
+        }
+
+        // Project: one report from several scans of the same site (cameras that can't all be online at once).
+        private void ShowProject()
+        {
+            string u = _user.Text.Trim(), p = _pass.Text;
+            using (var f = new ProjectForm(() => { lock (_lock) return new List<Device>(_devs.Values); }, u, p,
+                                           dev => { string e; return EnsureReach(dev, out e); },
+                                           list => DetailsPass(u, p, list)))
+                f.ShowDialog(this);
         }
 
         // Export a report: opens the picker (which columns, which devices, CSV or HTML). Pre-checks the rows

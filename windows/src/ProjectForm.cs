@@ -103,8 +103,13 @@ namespace CamFinder
                 if (_busy) { e.Cancel = true; Status("Still reading the cameras — wait for it to finish, then close."); return; }
                 _closing = true;
             };
+            // Reopen the last project after an app restart (it's saved on every change).
+            if (_p == null && Settings.Current.LastProject.Length > 0 && System.IO.File.Exists(Settings.Current.LastProject))
+                try { _p = Project.Load(Settings.Current.LastProject); Status("Reopened your last project."); } catch { }
             RefreshView();
         }
+
+        private static void Remember() { if (_p != null) { Settings.Current.LastProject = _p.Path; Settings.Current.Save(); } }
 
         // ---- project file ----
 
@@ -119,6 +124,7 @@ namespace CamFinder
                 try { _p = Project.Create(sfd.FileName); }
                 catch (Exception ex) { MessageBox.Show(this, "Couldn't create the project:\n" + ex.Message, "Project"); return false; }
             }
+            Remember();
             RefreshView();
             Status("New project created. Run Find, then add the scan as a part.");
             return true;
@@ -133,6 +139,7 @@ namespace CamFinder
                 try { _p = Project.Load(ofd.FileName); }
                 catch (Exception ex) { MessageBox.Show(this, "Couldn't open the project:\n" + ex.Message, "Project"); return; }
             }
+            Remember();
             RefreshView();
             Status("Opened. You can add more parts or export the report.");
         }

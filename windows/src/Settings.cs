@@ -22,6 +22,7 @@ namespace CamFinder
         [DataMember(Order = 4)] public string DhcpMask = "";
         [DataMember(Order = 5)] public string DhcpFrom = "";
         [DataMember(Order = 6)] public string DhcpTo = "";
+        [DataMember(Order = 7)] public string LastProject = "";
 
         static readonly object Gate = new object();
         static Settings _cur;
@@ -45,6 +46,8 @@ namespace CamFinder
                         var s = (Settings)new DataContractJsonSerializer(typeof(Settings)).ReadObject(fs);
                         if (s.Logins == null) s.Logins = new List<SavedLogin>();
                         s.Logins.RemoveAll(l => l == null);
+                        foreach (var f in new[] { "DhcpServer", "DhcpMask", "DhcpFrom", "DhcpTo", "LastProject" })
+                        { var fi = typeof(Settings).GetField(f); if (fi.GetValue(s) == null) fi.SetValue(s, ""); }
                         if (s.LastLogin >= s.Logins.Count) s.LastLogin = s.Logins.Count - 1;
                         return s;
                     }

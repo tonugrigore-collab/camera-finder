@@ -1,0 +1,21 @@
+CameraFinder core tests
+  ok   IpToUint 1.2.3.4 == 0x04030201
+  ok   UintToIp round trip
+  ok   same subnet .10/.64
+  ok   diff subnet .1.x/.2.x
+  ok   /24 host count == 254
+  ok   /24 first == .1
+  ok   /24 last == .254
+  ok   sweep from host IP still starts at .1
+  ok   temp in camera subnet
+  ok   temp != camera
+    4419B6 -> 'Hangzhou Hikvision Digital Technology'
+  ok   OUI loads something
+  ok   short Hikvision
+  ok   short Dahua
+  ok   short Honeywell
+  ok   DHIP probe starts 20 00 00 00 'DHIP'
+  ok   Xiongmai probe is 20 bytes, msg 1530
+  ok   ONVIF probe is WS-Discovery Probe
+  ok   SADP probe is inquiry XML
+ALL PASS

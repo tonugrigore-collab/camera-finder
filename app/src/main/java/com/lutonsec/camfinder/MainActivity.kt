@@ -52,7 +52,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "Camera Finder  v2.6.1"   // bump each build so you can tell versions apart
+        title = "Camera Finder  v2.6.2"   // bump each build so you can tell versions apart
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -238,9 +238,7 @@ class MainActivity : AppCompatActivity() {
             if (sel != null && Root.hasSu() && Root.addTempIp(sel.name, temp, prefix)) {
                 tempIps.add(Triple(sel.name, temp, prefix))
                 setStatus("Added temp IP $temp to reach ${d.ip}")
-            } else if (!Root.hasSu()) {
-                toast("Camera ${d.ip} is on a different range. Join its network, or set the tester's IP to ${temp}/$prefix. (Root is needed for an automatic temp IP.)")
-            }
+            } else if (!Root.hasSu()) { offSubnetHelp(d, temp, prefix); return }
         }
         val i = Intent(this, LiveActivity::class.java)
         i.putExtra("ip", d.ip); i.putExtra("brand", d.brand); i.putExtra("user", u()); i.putExtra("pass", p())
@@ -254,10 +252,7 @@ class MainActivity : AppCompatActivity() {
         val sel = selectedNic() ?: run { toast("Pick the adapter on the camera switch first."); return }
         val prefix = if (d.mask.isNotEmpty()) NetUtil.prefixFromMask(d.mask) else 24
         val temp = pickTemp(d.ip, prefix)
-        if (!Root.hasSu()) {
-            toast("Camera ${d.ip} is on a different range. Root is needed to add a temporary IP, or set the tester's IP to ${temp}/$prefix manually.")
-            return
-        }
+        if (!Root.hasSu()) { offSubnetHelp(d, temp, prefix); return }
         if (Root.addTempIp(sel.name, temp, prefix)) {
             tempIps.add(Triple(sel.name, temp, prefix))
             setStatus("Added temp IP $temp on ${sel.name} to reach ${d.ip}")
@@ -548,6 +543,41 @@ class MainActivity : AppCompatActivity() {
             for (h in intArrayOf(222, 223, 224, 199, 188, 111, 77, 66)) { val c = "$base.$h"; if (c != cameraIp) return c }
             "$base.250"
         } catch (_: Exception) { "192.168.1.250" }
+    }
+
+    /**
+     * Camera on another range and no root: Android doesn't let a normal app change the tester's IP, so show
+     * exactly what to type and jump straight to the network settings (IP already copied for pasting).
+     */
+    private fun offSubnetHelp(d: Device, temp: String, prefix: Int) {
+        val mask = NetUtil.intToIp(NetUtil.maskFromPrefix(prefix))
+        val gw = if (d.ip.startsWith("169.254.")) "(leave empty)" else
+            (if (d.gateway.isNotEmpty()) d.gateway else temp.substringBeforeLast('.') + ".1")
+        val mine = selectedNic()?.ip?.hostAddress ?: ""
+        val typo = if (mine.startsWith("196.168.")) "\n\n⚠ The tester is now $mine — 196 looks like a typo for 192." else ""
+        val msg = "Camera ${d.ip} is on a different range than the tester ($mine).\n\n" +
+            "Android doesn't allow apps to change the tester's IP (only rooted testers), so set it once by hand:\n\n" +
+            "   IP address:   $temp\n   Subnet mask:  $mask  (prefix $prefix)\n   Gateway:      $gw\n\n" +
+            "Settings → Ethernet (or Network) → Static IP. The IP is copied — just paste it.\n" +
+            "Then come back and tap the camera again." + typo
+        AlertDialog.Builder(this).setTitle("Set the tester's IP")
+            .setMessage(msg)
+            .setPositiveButton("Open network settings") { _, _ ->
+                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("ip", temp))
+                openNetworkSettings()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun openNetworkSettings() {
+        // Ethernet page if the tester's Android has one, else Network, else main Settings.
+        for (a in arrayOf("android.settings.ETHERNET_SETTINGS", android.provider.Settings.ACTION_WIRELESS_SETTINGS,
+                          android.provider.Settings.ACTION_SETTINGS)) {
+            try { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) { }
+        }
+        toast("Open the tester's Settings → Ethernet")
     }
 
     private fun clearTempIps() { for (t in tempIps) Root.delTempIp(t.first, t.second, t.third); tempIps.clear() }

@@ -10,26 +10,35 @@ import java.io.InputStreamReader
  * gracefully when root isn't available.
  */
 object Root {
-    @Volatile private var suChecked = false
-    @Volatile private var suAvailable = false
+    @Volatile private var su: String? = null
+    @Volatile private var lastCheck = 0L
+
+    // Testers often have su outside the app's PATH, so try the usual places too.
+    private val suPaths = arrayOf("su", "/system/xbin/su", "/system/bin/su", "/sbin/su", "/su/bin/su",
+                                  "/system/sbin/su", "/vendor/bin/su", "/data/local/xbin/su", "/data/local/bin/su")
 
     fun hasSu(): Boolean {
-        if (suChecked) return suAvailable
-        suAvailable = try {
-            val p = ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start()
-            val out = BufferedReader(InputStreamReader(p.inputStream)).readText()
-            p.waitFor()
-            out.contains("uid=0") || out.contains("root")
-        } catch (_: Exception) { false }
-        suChecked = true
-        return suAvailable
+        if (su != null) return true
+        val now = System.currentTimeMillis()
+        if (now - lastCheck < 30_000) return false      // re-check now and then (root may be granted later)
+        lastCheck = now
+        for (path in suPaths) {
+            try {
+                if (path.startsWith("/") && !File(path).exists()) continue
+                val p = ProcessBuilder(path, "-c", "id").redirectErrorStream(true).start()
+                val out = BufferedReader(InputStreamReader(p.inputStream)).readText()
+                p.waitFor()
+                if (out.contains("uid=0")) { su = path; return true }
+            } catch (_: Exception) { }
+        }
+        return false
     }
 
     /** Run a command as root. Returns combined output, or null if root isn't available. */
     fun run(cmd: String): String? {
         if (!hasSu()) return null
         return try {
-            val p = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+            val p = ProcessBuilder(su!!, "-c", cmd).redirectErrorStream(true).start()
             val out = BufferedReader(InputStreamReader(p.inputStream)).readText()
             p.waitFor()
             out

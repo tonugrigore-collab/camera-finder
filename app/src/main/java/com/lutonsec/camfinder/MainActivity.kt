@@ -31,6 +31,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusLabel: TextView
     private lateinit var progress: ProgressBar
     private lateinit var deviceList: ListView
+    private lateinit var loginState: TextView
+    private lateinit var licenseBar: TextView
+    private var settingPass = false
+    private var project: Project? = null
 
     private val devices = LinkedHashMap<String, Device>()
     private val ordered = ArrayList<Device>()
@@ -52,7 +56,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "CamScout  v2.6.2"   // bump each build so you can tell versions apart
+        title = "CamScout  v" + BuildConfig.VERSION_NAME
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -67,7 +71,37 @@ class MainActivity : AppCompatActivity() {
         deviceList.setOnItemClickListener { _, _, pos, _ -> showActions(ordered[pos]) }
         findButton.setOnClickListener { startScan() }
         exportButton = findViewById(R.id.exportButton)
-        exportButton.setOnClickListener { showExport() }
+        exportButton.setOnClickListener { if (gate()) showExport() }
+        findViewById<Button>(R.id.projectButton).setOnClickListener { if (gate()) showProject() }
+
+        // Android 15+ draws behind the system bars: keep the list and buttons clear of them.
+        val root = findViewById<View>(R.id.root)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
+            val b = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
+            v.setPadding(dp(8) + b.left, dp(8), dp(8) + b.right, dp(8) + b.bottom); ins
+        }
+
+        // ---- login: Login button, saved logins (user names only), last one used stays logged in ----
+        loginState = findViewById(R.id.loginState)
+        findViewById<Button>(R.id.loginButton).setOnClickListener { login() }
+        findViewById<Button>(R.id.savedButton).setOnClickListener { pickSavedLogin() }
+        passField.setOnEditorActionListener { _, _, _ -> login(); true }
+        passField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (settingPass) return
+                loginState.text = "Press Login to use and save this password"; loginState.setTextColor(Color.rgb(214, 120, 0))
+            }
+        })
+        Logins.last(this)?.let { l -> userField.setText(l.user); setPass(l.password); showLoggedIn(l.user, false) }
+
+        // ---- trial / full version ----
+        licenseBar = findViewById(R.id.licenseBar)
+        licenseBar.setOnClickListener { showBuy(null) }
+        License.onChange = { runOnUiThread { updateLicenseBar() } }
+        License.init(this)
+        updateLicenseBar()
 
         Thread { Oui.ensureLoaded(applicationContext) }.start()
         populateNics()
@@ -218,12 +252,12 @@ class MainActivity : AppCompatActivity() {
             .setTitle("${d.ip}   ${if (d.brand.isNotEmpty()) d.brand else d.vendor}")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> liveView(d)
+                    0 -> if (gate()) liveView(d)
                     1 -> openInBrowser(d)
-                    2 -> changeIp(d)
+                    2 -> if (gate()) changeIp(d)
                     3 -> resetHelp(d)
-                    4 -> factoryReset(d)
-                    5 -> reboot(d)
+                    4 -> if (gate()) factoryReset(d)
+                    5 -> if (gate()) reboot(d)
                     6 -> { (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                         .setPrimaryClip(android.content.ClipData.newPlainText("ip", d.ip)); setStatus("Copied ${d.ip}") }
                 }
@@ -530,6 +564,220 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
             toast("Saved ${f.name}")
         } catch (e: Exception) { toast("Save failed: ${e.message}") }
+    }
+
+    // ---- login ----
+    private fun setPass(p: String) { settingPass = true; try { passField.setText(p) } finally { settingPass = false } }
+
+    private fun showLoggedIn(user: String, lookUp: Boolean) {
+        loginState.text = "✓ Logged in as $user  (saved — tap ▾ to switch or forget)"
+        loginState.setTextColor(Color.rgb(33, 130, 60))
+        if (!lookUp || scanning) return
+        val found = synchronized(lock) { ordered.toList() }
+        if (found.isEmpty()) return
+        val us = u(); val ps = p()
+        setStatus("Logging in to the cameras found…")
+        Thread { detailsPass(us, ps, null); setStatus("Login used on the cameras found.") }.start()
+    }
+
+    private fun login() {
+        val us = u(); val ps = p()
+        if (us.isEmpty() || ps.isEmpty()) {
+            loginState.text = "Type the user name and password, then press Login"; loginState.setTextColor(Color.rgb(178, 34, 34)); return
+        }
+        Logins.remember(this, us, ps)
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(passField.windowToken, 0)
+        showLoggedIn(us, true)
+    }
+
+    private fun pickSavedLogin() {
+        val list = Logins.all(this)
+        if (list.isEmpty()) { toast("No saved logins yet — type the user and password, then press Login."); return }
+        val labels = list.map { Logins.label(list, it) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Saved logins")
+            .setItems(labels) { _, i ->
+                val l = list[i]; userField.setText(l.user); setPass(l.password); Logins.use(this, l); showLoggedIn(l.user, true)
+            }
+            .setNeutralButton("Forget one…") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Forget which login?")
+                    .setItems(labels) { _, i -> Logins.forget(this, list[i]); setPass(""); loginState.text = "Login forgotten — type a password and press Login" }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
+    // ---- trial / full version ----
+    private fun updateLicenseBar() {
+        if (License.isFull(this)) { licenseBar.visibility = View.GONE; return }
+        licenseBar.visibility = View.VISIBLE
+        licenseBar.text = if (License.trialDaysLeft(this) > 0)
+            "Trial — ${License.trialDaysLeft(this)} day(s) left with everything. Tap to buy the full version."
+        else "Free version: find cameras, open in browser, reset help. Tap to unlock everything (one-time purchase)."
+    }
+
+    /** True when the feature may run; otherwise explains and offers the purchase. */
+    private fun gate(): Boolean {
+        if (License.allowed(this)) return true
+        showBuy("The free trial has ended.")
+        return false
+    }
+
+    private fun showBuy(reason: String?) {
+        if (License.isFull(this)) { toast("You have the full version — thank you!"); return }
+        val price = License.price()
+        val msg = (if (reason != null) "$reason\n\n" else "") +
+            "The full version unlocks for good, one-time purchase${if (price.isNotEmpty()) " ($price)" else ""}:\n\n" +
+            "• Change IP — every brand\n• Live view of every head\n• Reports (PDF / Excel / web) with pictures\n" +
+            "• Projects — scan a site in parts, one report\n• Factory reset and reboot\n\n" +
+            "Free forever: find cameras, open them in the browser, reset help."
+        AlertDialog.Builder(this).setTitle("CamScout full version").setMessage(msg)
+            .setPositiveButton("Buy") { _, _ -> if (!License.buy(this)) toast("Google Play isn't ready — check the internet and try again.") }
+            .setNegativeButton("Not now", null).show()
+    }
+
+    // ---- projects: scan a site in parts, export one merged report ----
+    private fun prefs() = getSharedPreferences("camscout", Context.MODE_PRIVATE)
+
+    private fun showProject() {
+        if (project == null) {
+            val last = prefs().getString("lastProject", "") ?: ""
+            if (last.isNotEmpty() && java.io.File(last).exists()) try { project = Project.load(java.io.File(last)) } catch (_: Exception) {}
+        }
+        val pr = project
+        if (pr == null) {
+            AlertDialog.Builder(this).setTitle("Projects")
+                .setMessage("A project keeps several scans of one site (when not every camera can be online at once) and exports them as one report — doubles removed, IP conflicts marked red.")
+                .setPositiveButton("New project") { _, _ -> newProject() }
+                .setNeutralButton("Open…") { _, _ -> openProject() }
+                .setNegativeButton("Close", null).show()
+            return
+        }
+        val merged = pr.merge()
+        val pad = dp(16)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, dp(8), pad, 0) }
+        fun header(t: String) = TextView(this).apply { text = t; textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(10), 0, dp(4)) }
+        val conflicts = merged.count { it.conflict }; val moved = merged.count { it.ipChanged }
+        box.addView(TextView(this).apply {
+            text = "${merged.size} device(s) in ${pr.parts.size} part(s)" +
+                (if (conflicts > 0) "  ·  $conflicts with an IP conflict (red)" else "") +
+                (if (moved > 0) "  ·  $moved changed IP (yellow)" else "")
+        })
+        box.addView(header("Parts  (tap one to remove it)"))
+        if (pr.parts.isEmpty()) box.addView(TextView(this).apply { text = "No parts yet — run Find, then tap Add current scan." })
+        var dlg: AlertDialog? = null
+        for (part in pr.parts) box.addView(TextView(this).apply {
+            text = part.toString(); setPadding(0, dp(6), 0, dp(6))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("Remove ${part.label}?")
+                    .setPositiveButton("Remove") { _, _ -> pr.parts.remove(part); pr.save(); dlg?.dismiss(); showProject() }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        })
+        box.addView(header("All devices"))
+        for (m in merged.sortedBy { Report.ipSortKey(it.dev.ip) }) box.addView(TextView(this).apply {
+            val d = m.dev
+            text = "${d.ip}   ${d.brand.ifEmpty { d.vendor }} ${d.model}".trim() + "\n" +
+                listOf(d.mac, if (d.serial.isNotEmpty()) "S/N ${d.serial}" else "", m.parts.joinToString("+"), m.noteText)
+                    .filter { it.isNotEmpty() }.joinToString("  ·  ")
+            textSize = 13f; setPadding(dp(4), dp(5), dp(4), dp(5))
+            setBackgroundColor(when { m.conflict -> Color.rgb(255, 214, 214); m.ipChanged -> Color.rgb(255, 244, 204); else -> Color.TRANSPARENT })
+            if (m.conflict || m.ipChanged) setTextColor(Color.BLACK)
+        })
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0)
+            addView(Button(this@MainActivity).apply { text = "New"; setOnClickListener { dlg?.dismiss(); newProject() } })
+            addView(Button(this@MainActivity).apply { text = "Open…"; setOnClickListener { dlg?.dismiss(); openProject() } })
+        })
+        dlg = AlertDialog.Builder(this).setTitle("Project: ${pr.name}")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Add current scan") { _, _ -> addScanToProject(pr) }
+            .setNeutralButton("Export one report") { _, _ -> exportProject(pr) }
+            .setNegativeButton("Close", null).create()
+        dlg.show()
+    }
+
+    private fun newProject() {
+        val name = EditText(this).apply { hint = "Site name, e.g. Oakville plaza"; val pd = dp(16); setPadding(pd, pd, pd, pd) }
+        AlertDialog.Builder(this).setTitle("New project").setView(name)
+            .setPositiveButton("Create") { _, _ ->
+                val pr = Project.create(filesDir, name.text.toString())
+                project = pr; prefs().edit().putString("lastProject", pr.file.path).apply()
+                showProject()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun openProject() {
+        val files = Project.list(filesDir)
+        if (files.isEmpty()) { toast("No saved projects yet."); return }
+        AlertDialog.Builder(this).setTitle("Open project")
+            .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, i ->
+                try {
+                    project = Project.load(files[i]); prefs().edit().putString("lastProject", files[i].path).apply(); showProject()
+                } catch (e: Exception) { toast("Couldn't open it: ${e.message}") }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun addScanToProject(pr: Project) {
+        if (scanning) { toast("Wait for the scan to finish."); return }
+        val devs = synchronized(lock) { ordered.toList() }
+        if (devs.isEmpty()) { toast("Run Find first, then add the scan to the project."); return }
+        val user = u(); val pass = p()
+        progress.visibility = View.VISIBLE
+        setStatus("Adding to the project — reading details and pictures…")
+        Thread {
+            val cams = devs.filter { Details.looksLikeCamera(it) && isReachable(it) }
+            val snaps = java.util.concurrent.ConcurrentHashMap<String, List<String?>>()
+            if (pass.isNotEmpty() && cams.isNotEmpty()) {
+                detailsPass(user, pass, cams)
+                val pool = Executors.newFixedThreadPool(4)
+                for (d in cams) pool.execute { try { Report.grabThumbs(d, user, pass).let { if (it.isNotEmpty()) snaps[d.key] = it } } catch (_: Exception) {} }
+                pool.shutdown(); try { pool.awaitTermination(5, TimeUnit.MINUTES) } catch (_: Exception) {}
+            }
+            val part = ProjectPart(pr.nextPartLabel(),
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()))
+            for (d in devs) part.devices.add(ProjectDevice.from(d, snaps[d.key]))
+            pr.parts.add(part)
+            try { pr.save() } catch (e: Exception) { toast("Couldn't save the project: ${e.message}") }
+            runOnUiThread {
+                progress.visibility = View.GONE
+                setStatus("${part.label} added to ${pr.name}: ${devs.size} device(s).")
+                showProject()
+            }
+        }.start()
+    }
+
+    private fun exportProject(pr: Project) {
+        val merged = pr.merge()
+        if (merged.isEmpty()) { toast("The project has no devices yet."); return }
+        val fmts = arrayOf("PDF report", "CSV (opens in Excel)", "HTML page (web browser)")
+        AlertDialog.Builder(this).setTitle("Export one report — ${pr.name}")
+            .setSingleChoiceItems(fmts, Report.lastFormat) { d, fmt ->
+                d.dismiss(); Report.lastFormat = fmt
+                val cols = Report.COLS.filterIndexed { i, _ -> Report.colChecked[i] }.toMutableList()
+                if (fmt == 1) cols.remove(Report.SNAP)
+                if (merged.any { it.notes.isNotEmpty() }) cols.add(Report.NOTES)
+                val devs = merged.map { it.dev }.sortedBy { Report.ipSortKey(it.ip) }
+                val snaps = HashMap<String, List<String?>>()
+                for (m in merged) m.snapshots?.let { snaps[m.dev.key] = it }
+                val ex = ReportExtras("CamScout — ${pr.name}", "${pr.parts.size} part(s)",
+                    merged.associate { it.dev.key to it.noteText },
+                    merged.filter { it.conflict }.map { it.dev.key }.toSet(),
+                    merged.filter { it.ipChanged && !it.conflict }.map { it.dev.key }.toSet())
+                Thread {
+                    val file = try {
+                        val dir = java.io.File(cacheDir, "reports").apply { mkdirs() }
+                        val f = java.io.File(dir, pr.name.replace(' ', '-') + "-" + Report.fileName(fmt))
+                        when (fmt) {
+                            0 -> java.io.FileOutputStream(f).use { Report.writePdf(cols, devs, snaps, it, ex) }
+                            1 -> f.writeBytes(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + Report.csv(cols, devs, ex).toByteArray(Charsets.UTF_8))
+                            else -> f.writeText(Report.html(cols, devs, snaps, ex), Charsets.UTF_8)
+                        }
+                        f
+                    } catch (_: Exception) { null }
+                    runOnUiThread { if (file == null) toast("Could not write the report.") else reportReady(file, fmt) }
+                }.start()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     // ---- helpers ----

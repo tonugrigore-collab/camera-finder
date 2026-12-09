@@ -35,12 +35,24 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
+          # Microsoft Store licensing (trial / full version) needs the Windows Runtime metadata + .NET facades.
+          $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\*\Windows.winmd" |
+                   Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+          if (-not $winmd) { throw "Windows.winmd not found" }
+          $fac = Get-ChildItem "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.*\Facades" -Directory |
+                 Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fac) { throw ".NET Framework facades not found" }
+          $wrt = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll"
+          Write-Host "winmd: $($winmd.FullName)"; Write-Host "facades: $($fac.FullName)"
+          $store = @("/define:STORE", "/r:$($winmd.FullName)", "/r:$wrt",
+                     "/r:$($fac.FullName)\System.Runtime.dll", "/r:$($fac.FullName)\System.Threading.Tasks.dll",
+                     "/r:$($fac.FullName)\System.Runtime.InteropServices.WindowsRuntime.dll")
           $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
           & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\CamScout.exe `
             /win32manifest:windows\src\app.manifest /win32icon:windows\src\app.ico `
             /resource:windows\src\oui.txt.gz,oui `
             /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
-            $src
+            @store $src
           if ($LASTEXITCODE -ne 0) { throw "compile failed" }
 
       - name: Run tests

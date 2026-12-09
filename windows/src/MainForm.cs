@@ -16,7 +16,7 @@ namespace CamFinder
         private TextBox _pass, _port;
         private ComboBox _user;          // saved logins (user names only — passwords stay hidden)
         private Label _loginState;
-        public const string Version = "v2.9.1 (2026-12-02)";   // bump each build so you can tell versions apart
+        public const string Version = "v3.0 (2026-12-09)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -143,7 +143,7 @@ namespace CamFinder
             _list.Columns.Add("Port", 46);
             _list.Columns.Add("Found by", 78);
             _list.Columns.Add("Status", 80);
-            _list.ItemActivate += (s, e) => LiveSelected();   // fires on double-click or Enter
+            _list.ItemActivate += (s, e) => { if (StoreLicense.Allowed) LiveSelected(); else OpenInBrowser(); };   // double-click or Enter
             _list.ColumnClick += SortByColumn;
             _list.SelectedIndexChanged += (s, e) => { var d = Selected(); if (_port != null) _port.Text = d != null ? d.HttpPort.ToString() : ""; };
             Controls.Add(_list);     // Fill added first (lowest z-order)...
@@ -156,16 +156,16 @@ namespace CamFinder
             int bx = 10;
             Func<string, int, Button> B = (t, w) => { var b = MakeBtn(bottom, t, bx, 8, w); bx += w + 6; return b; };
             _open = B("Open in Browser", 130); _open.Click += (s, e) => OpenInBrowser();
-            _changeIp = B("Change IP…", 110); _changeIp.Click += (s, e) => ChangeIp();
-            _reset = B("Factory Reset…", 120); _reset.Click += (s, e) => FactoryReset();
-            _reboot = B("Reboot", 76); _reboot.Click += (s, e) => Reboot();
+            _changeIp = B("Change IP…", 110); _changeIp.Click += (s, e) => { if (Gate()) ChangeIp(); };
+            _reset = B("Factory Reset…", 120); _reset.Click += (s, e) => { if (Gate()) FactoryReset(); };
+            _reboot = B("Reboot", 76); _reboot.Click += (s, e) => { if (Gate()) Reboot(); };
             _copy = B("Copy IP", 76); _copy.Click += (s, e) => CopyIp();
             _ping = B("Ping", 70); _ping.Click += (s, e) => PingSelected();
-            var btnLive = B("Live View", 100); btnLive.Click += (s, e) => LiveSelected();
-            _mac = B("Clone MAC/IP…", 120); _mac.Click += (s, e) => CloneMac();
-            _dhcp = B("DHCP server…", 120); _dhcp.Click += (s, e) => ShowDhcp();
-            var btnExport = B("Export…", 86); btnExport.Click += (s, e) => Export();
-            var btnProject = B("Project…", 90); btnProject.Click += (s, e) => ShowProject();
+            var btnLive = B("Live View", 100); btnLive.Click += (s, e) => { if (Gate()) LiveSelected(); };
+            _mac = B("Clone MAC/IP…", 120); _mac.Click += (s, e) => { if (Gate()) CloneMac(); };
+            _dhcp = B("DHCP server…", 120); _dhcp.Click += (s, e) => { if (Gate()) ShowDhcp(); };
+            var btnExport = B("Export…", 86); btnExport.Click += (s, e) => { if (Gate()) Export(); };
+            var btnProject = B("Project…", 90); btnProject.Click += (s, e) => { if (Gate()) ShowProject(); };
             _help = B("Reset help", 100); _help.Click += (s, e) => ResetHelp();
 
             _log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
@@ -179,6 +179,20 @@ namespace CamFinder
             Controls.Add(strip);
 
             Load += (s, e) => PopulateNics();
+
+            // Trial / full version (Microsoft Store). Read in the background; never blocks the window.
+            _buy = new LinkLabel { AutoSize = true, Location = new Point(1206, 27), Visible = false, Text = "Buy full version" };
+            _buy.LinkClicked += (s, e) => BuyNow();
+            top.Controls.Add(_buy);
+            Shown += (s, e) =>
+            {
+                IntPtr h = Handle;
+                new Thread(() =>
+                {
+                    StoreLicense.Refresh(h);
+                    try { BeginInvoke((Action)ApplyLicense); } catch { }
+                }) { IsBackground = true }.Start();
+            };
         }
 
         private Button MakeBtn(Control parent, string text, int x, int y, int w)
@@ -503,6 +517,44 @@ namespace CamFinder
         }
 
         // Project: one report from several scans of the same site (cameras that can't all be online at once).
+        // ---- trial / full version ----
+        private LinkLabel _buy;
+
+        private void ApplyLicense()
+        {
+            string st = StoreLicense.StatusText;
+            Text = "CamScout  " + Version + "  — all brands, one app" + (st.Length > 0 ? "   ·   " + st : "");
+            _buy.Visible = StoreLicense.Current != StoreLicense.State.Full;
+            if (StoreLicense.Current == StoreLicense.State.Free)
+                Log("Free version: Find, Open in Browser, Ping, Copy IP and Reset help. Buy the full version to unlock everything.");
+        }
+
+        /// <summary>True when the feature may run; otherwise explains and offers the purchase.</summary>
+        private bool Gate()
+        {
+            if (StoreLicense.Allowed) return true;
+            string price = StoreLicense.Price.Length > 0 ? " (" + StoreLicense.Price + ")" : "";
+            var r = MessageBox.Show(this,
+                "The free trial has ended.\n\nThe full version" + price + " is a one-time purchase and unlocks for good:\n" +
+                "  •  Change IP — every brand\n  •  Live View of every head\n  •  Reports (PDF / Excel / web) with pictures\n" +
+                "  •  Projects — scan a site in parts, one report\n  •  DHCP server, Clone MAC/IP\n  •  Factory reset and reboot\n\n" +
+                "Free forever: Find, Open in Browser, Ping, Copy IP, Reset help.\n\nBuy the full version now?",
+                "CamScout full version", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (r == DialogResult.Yes) BuyNow();
+            return false;
+        }
+
+        private async void BuyNow()
+        {
+            string msg = await StoreLicense.Buy(Handle);
+            if (msg == null)
+            {
+                ApplyLicense();
+                MessageBox.Show(this, "Thank you! CamScout is now the full version.", "CamScout");
+            }
+            else if (msg.Length > 0) MessageBox.Show(this, msg, "CamScout");
+        }
+
         private void ShowProject()
         {
             string u = UserName(), p = _pass.Text;

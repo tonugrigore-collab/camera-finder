@@ -23,7 +23,14 @@ import java.util.Locale
  * Digest/Basic — the camera's own ONVIF address first, then each brand's native one).
  * Column and format choices are remembered while the app is open.
  */
+/** Extra data for a merged project report: title, notes column, red (IP conflict) and yellow (IP changed) rows. */
+class ReportExtras(val title: String, val subtitle: String, val notes: Map<String, String>,
+                   val conflict: Set<String>, val changed: Set<String>)
+
 object Report {
+    const val NOTES = "Notes"
+    private var cur: ReportExtras? = null      // set for the duration of one (synchronized) write
+
     const val SNAP = "Snapshot (PDF / HTML only)"
 
     val COLS = listOf(SNAP, "IP", "Vendor (from MAC)", "Brand", "Type", "Model", "Heads", "Serial", "Name", "MAC",
@@ -51,6 +58,7 @@ object Report {
         }
         "Subnet mask" -> d.mask
         "Gateway" -> d.gateway
+        NOTES -> cur?.notes?.get(d.key) ?: ""
         else -> ""
     }
 
@@ -63,7 +71,8 @@ object Report {
     private fun header(c: String) = if (c == SNAP) "Snapshot" else c
 
     // ---- CSV ----
-    fun csv(cols: List<String>, devs: List<Device>): String {
+    @Synchronized fun csv(cols: List<String>, devs: List<Device>, ex: ReportExtras? = null): String {
+        cur = ex
         val sb = StringBuilder()
         sb.append(cols.joinToString(",") { csvCell(it) }).append("\r\n")
         for (d in devs) sb.append(cols.joinToString(",") { csvCell(value(d, it)) }).append("\r\n")
@@ -74,7 +83,8 @@ object Report {
         if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r')) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
     // ---- HTML ----
-    fun html(cols: List<String>, devs: List<Device>, snaps: Map<String, List<String?>>?): String {
+    @Synchronized fun html(cols: List<String>, devs: List<Device>, snaps: Map<String, List<String?>>?, ex: ReportExtras? = null): String {
+        cur = ex
         val sb = StringBuilder()
         sb.append("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
         sb.append("<title>CamScout report</title><style>")
@@ -87,16 +97,19 @@ object Report {
         sb.append("td.snap .grid{display:flex;flex-wrap:wrap;gap:4px;width:204px}td.snap .grid img,td.snap .grid .none{width:98px}")
         sb.append("td.snap .grid .none{height:55px;background:#eee;color:#999;font-size:11px;display:flex;align-items:center;justify-content:center;border-radius:3px}")
         sb.append("td.nosnap{color:#999;text-align:center}")
+        sb.append("tr.conflict td{background:#ffd6d6!important}tr.changed td{background:#fff4cc!important}")
         sb.append("tr{page-break-inside:avoid}@media print{body{margin:10px}}</style></head><body>")
-        sb.append("<h1>CamScout — device report</h1>")
+        sb.append("<h1>").append(esc(ex?.title ?: "CamScout — device report")).append("</h1>")
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-        sb.append("<div class=\"sub\">").append(esc(now)).append(" · ").append(devs.size)
+        sb.append("<div class=\"sub\">").append(esc(now)).append(" · ")
+            .append(if (ex != null && ex.subtitle.isNotEmpty()) esc(ex.subtitle) + " · " else "").append(devs.size)
             .append(if (devs.size == 1) " device" else " devices").append("</div>")
         sb.append("<table><thead><tr>")
         for (c in cols) sb.append("<th>").append(esc(header(c))).append("</th>")
         sb.append("</tr></thead><tbody>")
         for (d in devs) {
-            sb.append("<tr>")
+            sb.append(when { ex?.conflict?.contains(d.key) == true -> "<tr class=\"conflict\">"
+                             ex?.changed?.contains(d.key) == true -> "<tr class=\"changed\">"; else -> "<tr>" })
             for (c in cols) {
                 if (c == SNAP) {
                     val list = snaps?.get(d.key)
@@ -124,7 +137,9 @@ object Report {
 
     // ---- PDF (Android's built-in PdfDocument) ----
 
-    fun writePdf(cols: List<String>, devs: List<Device>, snaps: Map<String, List<String?>>?, out: OutputStream) {
+    @Synchronized fun writePdf(cols: List<String>, devs: List<Device>, snaps: Map<String, List<String?>>?, out: OutputStream,
+                              ex: ReportExtras? = null) {
+        cur = ex
         val pw = 792f; val ph = 612f; val m = 36f                     // Letter landscape, ½" margins
         val fs = 8.5f; val lh = 10.5f; val padX = 4f; val padY = 4f
         val thumbW = 120f; val thumbMaxH = 90f; val multiW = 58f; val gap = 4f; val footer = 18f
@@ -244,8 +259,8 @@ object Report {
                 val c: Canvas = page.canvas
                 var top = m
                 if (p == 0) {
-                    c.drawText("CamScout — device report", m, top + 15f, Paint(bold).apply { textSize = 15f })
-                    c.drawText("$date  ·  ${devs.size} " + (if (devs.size == 1) "device" else "devices"), m, top + 28f,
+                    c.drawText(ex?.title ?: "CamScout — device report", m, top + 15f, Paint(bold).apply { textSize = 15f })
+                    c.drawText("$date  ·  " + (if (ex != null && ex.subtitle.isNotEmpty()) ex.subtitle + "  ·  " else "") + "${devs.size} " + (if (devs.size == 1) "device" else "devices"), m, top + 28f,
                         Paint(reg).apply { textSize = 9f; color = Color.rgb(102, 102, 102) })
                     top += titleH
                 }
@@ -263,7 +278,11 @@ object Report {
                 // rows
                 for ((z, r) in rows.withIndex()) {
                     val d = devs[r]; val h = rowH[r]
-                    if (z % 2 == 1) { fill.color = Color.rgb(251, 251, 251); c.drawRect(m, top, m + avail, top + h, fill) }
+                    when {
+                        ex?.conflict?.contains(d.key) == true -> { fill.color = Color.rgb(255, 214, 214); c.drawRect(m, top, m + avail, top + h, fill) }
+                        ex?.changed?.contains(d.key) == true -> { fill.color = Color.rgb(255, 244, 204); c.drawRect(m, top, m + avail, top + h, fill) }
+                        z % 2 == 1 -> { fill.color = Color.rgb(251, 251, 251); c.drawRect(m, top, m + avail, top + h, fill) }
+                    }
                     x = m
                     for (i in 0 until nc) {
                         c.drawRect(x, top, x + widths[i], top + h, line)

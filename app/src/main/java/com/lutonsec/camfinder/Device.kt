@@ -21,7 +21,10 @@ class Device {
     // so a camera first seen MAC-less (ONVIF, mDNS, SSDP) and later MAC-resolved updates its existing row
     // instead of spawning a duplicate.
     val key: String
-        get() = if (ip.isNotEmpty()) "I:$ip" else "M:" + mac.uppercase()
+        get() = keyOverride ?: if (ip.isNotEmpty()) "I:$ip" else "M:" + mac.uppercase()
+
+    // Merged project rows: two different devices may share an IP (a conflict), so they get their own keys.
+    var keyOverride: String? = null
 
     fun mergeFrom(o: Device) {
         if (ip.isEmpty()) ip = o.ip

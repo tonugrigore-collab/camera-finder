@@ -3,7 +3,17 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:id="@+id/root"
     android:padding="8dp">
+
+    <TextView
+        android:id="@+id/licenseBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FFF4CC"
+        android:padding="8dp"
+        android:textSize="13sp"
+        android:visibility="gone" />
 
     <TextView
         android:layout_width="match_parent"
@@ -32,6 +42,14 @@
             android:inputType="text"
             android:importantForAutofill="no" />
 
+        <Button
+            android:id="@+id/savedButton"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:text="▾" />
+
         <EditText
             android:id="@+id/passField"
             android:layout_width="0dp"
@@ -39,8 +57,22 @@
             android:layout_weight="1"
             android:hint="Password"
             android:inputType="textPassword"
+            android:imeOptions="actionDone"
             android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/loginButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Login" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/loginState"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Not logged in"
+        android:textSize="12sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -62,6 +94,13 @@
             android:layout_weight="1" />
 
         <Button
+            android:id="@+id/projectButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:text="Project" />
+
+        <Button
             android:id="@+id/exportButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -72,7 +111,7 @@
             android:id="@+id/findButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Find Cameras" />
+            android:text="Find" />
     </LinearLayout>
 
     <TextView

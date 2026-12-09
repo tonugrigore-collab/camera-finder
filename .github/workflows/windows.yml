@@ -37,7 +37,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           # Microsoft Store licensing (trial / full version) needs the Windows Runtime metadata + .NET facades.
           $winmd = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\UnionMetadata\*\Windows.winmd" |
-                   Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
+                   Where-Object { $_.Directory.Name -match '^\d+(\.\d+)+$' } | Sort-Object { [version]$_.Directory.Name } -Descending | Select-Object -First 1
           if (-not $winmd) { throw "Windows.winmd not found" }
           $fac = Get-ChildItem "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.*\Facades" -Directory |
                  Sort-Object FullName -Descending | Select-Object -First 1

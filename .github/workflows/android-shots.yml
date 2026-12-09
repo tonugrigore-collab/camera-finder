@@ -1,0 +1,51 @@
+name: Android store screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: '' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Phone screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            mkdir -p shots
+            adb shell settings put system user_rotation 0
+            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true ; sleep 6 ; adb exec-out screencap -p > shots/phone-1-list.png
+            adb shell am force-stop com.camscout.app
+            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot actions ; sleep 6 ; adb exec-out screencap -p > shots/phone-2-actions.png
+            adb shell am force-stop com.camscout.app
+            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot export ; sleep 6 ; adb exec-out screencap -p > shots/phone-3-export.png
+      - name: Publish to shots branch
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          cd shots
+          git init -q; git checkout -q -b shots; git add -A
+          git -c user.email=ci@local -c user.name=CI commit -q -m "screenshots ${GITHUB_SHA} [skip ci]"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" shots

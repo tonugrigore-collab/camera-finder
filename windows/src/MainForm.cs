@@ -50,6 +50,9 @@ namespace CamFinder
                 D("192.168.1.120", "00:09:18:5D:22:E1", "Hanwha", "Hanwha Vision", "XNV-8081Z", "ZQ5D22E1T00119A", 1),
                 D("192.168.1.200", "44:19:B6:11:0F:42", "Hikvision", "Hangzhou Hikvision Digital Technology", "DS-7616NXI-K2", "DS-7616NXI-K21620231201CCRRK98765432", 16),
             };
+            // The screenshot shows a typical site: the PC on the cameras' network.
+            var fake = new LocalNic { Name = "Ethernet", Ip = IPAddress.Parse("192.168.1.50"), Mask = IPAddress.Parse("255.255.255.0") };
+            _nic.Items.Clear(); _nic.Items.Add(fake); _nic.SelectedIndex = 0;
             demo[6].Type = "NVR";
             Size = new Size(1366, 768);
             _user.Text = "admin"; ShowLoggedIn("admin", false);

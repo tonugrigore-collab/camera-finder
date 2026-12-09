@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var licenseBar: TextView
     private var settingPass = false
     private var project: Project? = null
+    private var demo = false     // store screenshots: sample cameras, no network
 
     private val devices = LinkedHashMap<String, Device>()
     private val ordered = ArrayList<Device>()
@@ -102,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         License.onChange = { runOnUiThread { updateLicenseBar() } }
         License.init(this)
         updateLicenseBar()
+        if (intent?.getBooleanExtra("demo", false) == true) runDemo()
 
         Thread { Oui.ensureLoaded(applicationContext) }.start()
         populateNics()
@@ -237,7 +239,33 @@ class MainActivity : AppCompatActivity() {
         if (rejected > 0) toast("Password rejected by $rejected camera(s) — not retried, to avoid locking the account.")
     }
 
+    private fun runDemo() {
+        demo = true
+        licenseBar.visibility = View.GONE
+        nicSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("eth0  [192.168.1.50/24]"))
+        userField.setText("admin"); setPass("demo-pass"); showLoggedIn("admin", false)
+        fun d(ip: String, mac: String, brand: String, vendor: String, model: String, serial: String, heads: Int, type: String = "Camera") =
+            Device().apply { this.ip = ip; this.mac = mac; this.brand = brand; this.vendor = vendor; this.model = model
+                             this.serial = serial; this.heads = heads; this.type = type; source = "ONVIF" }
+        val list = listOf(
+            d("192.168.1.64", "44:19:B6:3A:51:0C", "Hikvision", "Hikvision", "DS-2CD2387G2-LU", "DS-2CD2387G2-LU20231104AAWRK1234", 1),
+            d("192.168.1.65", "44:19:B6:3A:52:8F", "Hikvision", "Hikvision", "DS-2CD2347G2-LU", "DS-2CD2347G2-LU20230917AAWRL2345", 1),
+            d("192.168.1.90", "AC:CC:8E:A4:10:22", "Axis", "Axis Communications AB", "P3727-PLE", "ACCC8EA41022", 4),
+            d("192.168.1.91", "AC:CC:8E:B2:7C:05", "Axis", "Axis Communications AB", "P3248-LVE", "ACCC8EB27C05", 1),
+            d("192.168.1.108", "3C:EF:8C:61:0A:7B", "Dahua", "Dahua Technology", "IPC-HDW3849H-AS-PV", "8L0A61PAZ7B2C91", 1),
+            d("192.168.1.120", "00:09:18:5D:22:E1", "Hanwha", "Hanwha Vision", "XNV-8081Z", "ZQ5D22E1T00119A", 1),
+            d("192.168.1.200", "44:19:B6:11:0F:42", "Hikvision", "Hikvision", "DS-7616NXI-K2", "DS-7616NXI-K21620231201CCRR98", 16, "NVR"))
+        synchronized(lock) { for (x in list) { devices[x.key] = x; ordered.add(x) } }
+        adapter.notifyDataSetChanged()
+        setStatus("Done. ${list.size} device(s) found.")
+        when (intent?.getStringExtra("shot")) {
+            "actions" -> showActions(list[2])
+            "export" -> showExport()
+        }
+    }
+
     private fun isReachable(d: Device): Boolean {
+        if (demo) return true
         for (i in 0 until nicSpinner.count) {
             val nic = nicSpinner.getItemAtPosition(i) as? LocalNic ?: continue
             if (NetUtil.sameSubnet(nic, d.ip)) return true

@@ -222,6 +222,8 @@ object Details {
     private fun isAuthFail(r: String, st: Int): Boolean =
         st == 401 || (st >= 400 && Regex("NotAuthorized|not authorized|authority failure|Sender not Authorized", RegexOption.IGNORE_CASE).containsMatchIn(r))
 
+    fun cameraUtc(r: String): Long? = cameraUtcMs(r)
+
     private fun cameraUtcMs(r: String): Long? {
         val b = Regex("<(?:\\w+:)?UTCDateTime>(.*?)</(?:\\w+:)?UTCDateTime>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(r)
             ?: return null

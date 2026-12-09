@@ -52,7 +52,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "Camera Finder  v2.6.2"   // bump each build so you can tell versions apart
+        title = "CamScout  v2.6.2"   // bump each build so you can tell versions apart
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -273,10 +273,7 @@ class MainActivity : AppCompatActivity() {
             .setView(box)
             .setPositiveButton("Apply") { _, _ ->
                 runWithReach(d, "Change IP") {
-                    if (d.brand == "Hikvision") {
-                        val r = Hik.setIp(d, u(), p(), ip.text.toString().trim(), mask.text.toString().trim(), gw.text.toString().trim())
-                        if (r.ok) r else Onvif.setIp(d, u(), p(), ip.text.toString().trim(), mask.text.toString().trim(), gw.text.toString().trim())
-                    } else Onvif.setIp(d, u(), p(), ip.text.toString().trim(), mask.text.toString().trim(), gw.text.toString().trim())
+                    IpChange.setIp(d, u(), p(), ip.text.toString().trim(), mask.text.toString().trim(), gw.text.toString().trim())
                 }
             }
             .setNegativeButton("Cancel", null).show()
@@ -510,7 +507,7 @@ class MainActivity : AppCompatActivity() {
                 val i = Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Camera Finder report")
+                    putExtra(Intent.EXTRA_SUBJECT, "CamScout report")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 try { startActivity(Intent.createChooser(i, "Share report")) } catch (e: Exception) { toast(e.message ?: "Share failed") }

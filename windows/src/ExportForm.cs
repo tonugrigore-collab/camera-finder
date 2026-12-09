@@ -134,7 +134,7 @@ namespace CamFinder
             {
                 string ext = fmt == 0 ? "pdf" : fmt == 1 ? "csv" : "html";
                 sfd.Filter = fmt == 0 ? "PDF report (*.pdf)|*.pdf" : fmt == 1 ? "CSV (Excel) (*.csv)|*.csv" : "HTML page (*.html)|*.html";
-                sfd.FileName = "CameraFinder-report-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + "." + ext;
+                sfd.FileName = "CamScout-report-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + "." + ext;
                 if (sfd.ShowDialog(this) != DialogResult.OK) return;
                 path = sfd.FileName;
             }
@@ -356,7 +356,7 @@ namespace CamFinder
         private static string BuildHtml(List<string> cols, List<Device> devs, ReportData data)
         {
             var sb = new StringBuilder();
-            sb.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>Camera Finder report</title><style>");
+            sb.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>CamScout report</title><style>");
             sb.Append("body{font-family:Segoe UI,Arial,sans-serif;margin:28px;color:#1a1a1a}");
             sb.Append("h1{font-size:19px;margin:0 0 2px}.sub{color:#666;font-size:12px;margin-bottom:16px}");
             sb.Append("table{border-collapse:collapse;width:100%;font-size:12px}");
@@ -477,7 +477,7 @@ namespace CamFinder
     /// Live export: pictures just grabbed. Project export: what was saved with each part.</summary>
     public class ReportData
     {
-        public string Title = "Camera Finder — device report";
+        public string Title = "CamScout — device report";
         public string Subtitle = "";
         public Func<Device, List<string>> SnapOf = d => null;
         public Func<Device, string> NoteOf = d => "";

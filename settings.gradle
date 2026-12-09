@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "CameraFinder"
+rootProject.name = "CamScout"
 include ':app'

@@ -1,6 +1,6 @@
 {
   "_comment": "Copy these three values from Partner Center > your app > Product management > Product identity. Placeholders until the name is reserved.",
-  "Name": "LutonApps.CameraFinder",
+  "Name": "LutonApps.CamScout",
   "Publisher": "CN=LutonAppsTest",
   "PublisherDisplayName": "Luton Apps"
 }

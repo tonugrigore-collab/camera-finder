@@ -57,7 +57,7 @@ namespace CamFinder
             req.Timeout = timeoutMs;
             req.ReadWriteTimeout = timeoutMs;
             req.KeepAlive = false;   // don't pool/reuse — a lingering connection starves the next viewer
-            req.UserAgent = "CameraFinder";
+            req.UserAgent = "CamScout";
             if (!string.IsNullOrEmpty(user))
             {
                 var cache = new CredentialCache();

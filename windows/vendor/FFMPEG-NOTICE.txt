@@ -1,4 +1,4 @@
-Camera Finder includes FFmpeg (ffmpeg.exe), used for Live View and report snapshots.
+CamScout includes FFmpeg (ffmpeg.exe), used for Live View and report snapshots.
 
 FFmpeg is free software licensed under the GNU Lesser General Public License,
 version 3 (LGPL v3) — this build was configured with --enable-version3.
@@ -9,5 +9,5 @@ Build:   BtbN FFmpeg-Builds, Windows x64, LGPL variant, extra-version 20261116
 Source:  https://ffmpeg.org/download.html  (FFmpeg source code)
          https://github.com/BtbN/FFmpeg-Builds  (build scripts and configuration)
 
-Camera Finder runs ffmpeg.exe as a separate program; FFmpeg itself is not modified.
+CamScout runs ffmpeg.exe as a separate program; FFmpeg itself is not modified.
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.

@@ -53,7 +53,7 @@ namespace CamFinder
 
         public MainForm()
         {
-            Text = "Camera Finder  " + Version + "  — all brands, one app";
+            Text = "CamScout  " + Version + "  — all brands, one app";
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }   // the app's own icon in the title bar / taskbar
             Width = 1330; Height = 600; StartPosition = FormStartPosition.CenterScreen;
             MinimumSize = new Size(820, 480);
@@ -204,7 +204,7 @@ namespace CamFinder
             NetworkChange.NetworkAvailabilityChanged += (s, e) => Ui(() => { t.Stop(); t.Start(); });
             _nic.DropDown += (s, e) => RefreshNics();
             Oui.EnsureLoaded();
-            Log("Camera Finder " + Version + " started.");
+            Log("CamScout " + Version + " started.");
             Log(Oui.Loaded ? "Vendor database loaded." : "Vendor database not found (brand names limited).");
         }
 
@@ -244,7 +244,7 @@ namespace CamFinder
         {
             var nics = new List<LocalNic>();
             foreach (var o in _nic.Items) nics.Add((LocalNic)o);   // probe on every adapter
-            if (nics.Count == 0) { MessageBox.Show(this, "No connected network adapter found — plug the cable into the camera switch (or turn on Wi-Fi), then try again.", "Camera Finder"); return; }
+            if (nics.Count == 0) { MessageBox.Show(this, "No connected network adapter found — plug the cable into the camera switch (or turn on Wi-Fi), then try again.", "CamScout"); return; }
             var cur = SelectedNic();
             if (cur != null && cur.NoIp)
                 Log(cur.Name + " has no IP yet. Windows gives itself one (169.254.x.x) about a minute after the cable goes in — " +
@@ -472,7 +472,7 @@ namespace CamFinder
             string url = (port == 443 ? "https://" : "http://") + d.Ip +
                          ((port == 80 || port == 443) ? "" : ":" + port) + "/";
             string err;
-            if (!EnsureReach(d, out err)) { MessageBox.Show(this, err, "Camera Finder", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (!EnsureReach(d, out err)) { MessageBox.Show(this, err, "CamScout", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             Launch(url);
         }
 
@@ -518,7 +518,7 @@ namespace CamFinder
         {
             List<Device> all;
             lock (_lock) all = new List<Device>(_devs.Values);
-            if (all.Count == 0) { MessageBox.Show(this, "Nothing to export yet — run Find first.", "Camera Finder"); return; }
+            if (all.Count == 0) { MessageBox.Show(this, "Nothing to export yet — run Find first.", "CamScout"); return; }
             var pre = new List<Device>();
             foreach (ListViewItem it in _list.SelectedItems)
             {
@@ -592,7 +592,7 @@ namespace CamFinder
         private void Reboot()
         {
             var d = Selected(); if (d == null) { Beep(); return; }
-            if (MessageBox.Show(this, "Reboot " + d.Ip + "?", "Camera Finder", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, "Reboot " + d.Ip + "?", "CamScout", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             RunWithReach(d, "Reboot", () =>
             {
                 if (d.Brand == "Hikvision") { var r = Hik.Reboot(d, U(), P()); if (r.Ok) return r; }

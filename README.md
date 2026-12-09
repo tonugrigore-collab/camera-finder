@@ -1,14 +1,14 @@
-# Camera Finder — Android
+# CamScout — Android
 
 Find every IP camera on the wire, all brands, from your Android camera tester (or phone).
-A direct port of the Windows Camera Finder: same discovery engine, same per‑brand reset guide.
+A direct port of the Windows CamScout: same discovery engine, same per‑brand reset guide.
 
 ## Build it (one time)
 
 I could **not** compile the APK in the sandbox where this was written (Google's Android build
 servers are blocked there), so this is the **source project** — you build the APK:
 
-1. Open **Android Studio** → *Open* → pick this folder (`CameraFinderAndroid`).
+1. Open **Android Studio** → *Open* → pick this folder (`CamScoutAndroid`).
 2. Let it sync Gradle (first time pulls the Android Gradle Plugin + Kotlin — needs internet once).
 3. Plug in the tester (USB debugging on) and press **Run** ▶, or
    *Build → Build Bundle(s)/APK(s) → Build APK(s)* and sideload the `app-debug.apk`.

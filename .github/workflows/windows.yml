@@ -31,12 +31,12 @@ jobs:
           "MSIXVER=$($p[0]).$($p[1]).$($p[2]).0" >> $env:GITHUB_ENV
           Write-Host "csc: $csc"; Write-Host "sdk: $($mk.DirectoryName)"; Write-Host "app version: $ver"
 
-      - name: Compile CameraFinder.exe
+      - name: Compile CamScout.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
-          & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\CameraFinder.exe `
+          & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\CamScout.exe `
             /win32manifest:windows\src\app.manifest /win32icon:windows\src\app.ico `
             /resource:windows\src\oui.txt.gz,oui `
             /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
@@ -64,17 +64,17 @@ jobs:
           & out\helpertest.exe | Tee-Object -FilePath out\helpertest.txt
           if ($LASTEXITCODE -ne 0) { throw "helper test failed" }
           # the app itself must start (and stay up) without admin rights being forced
-          $p = Start-Process out\CameraFinder.exe -PassThru
+          $p = Start-Process out\CamScout.exe -PassThru
           Start-Sleep -Seconds 8
-          if ($p.HasExited) { throw "CameraFinder.exe exited right after start (code $($p.ExitCode))" }
-          Write-Host "CameraFinder.exe started OK (pid $($p.Id))"
+          if ($p.HasExited) { throw "CamScout.exe exited right after start (code $($p.ExitCode))" }
+          Write-Host "CamScout.exe started OK (pid $($p.Id))"
           Stop-Process -Id $p.Id -Force
 
-      - name: Build classic installer (CameraFinderSetup.exe)
+      - name: Build classic installer (CamScoutSetup.exe)
         shell: pwsh
         run: |
-          & $env:CSC /nologo /target:winexe /optimize+ /out:out\CameraFinderSetup.exe /win32icon:windows\src\app.ico `
-            /resource:out\CameraFinder.exe,app /resource:windows\vendor\ffmpeg.exe,ffmpeg `
+          & $env:CSC /nologo /target:winexe /optimize+ /out:out\CamScoutSetup.exe /win32icon:windows\src\app.ico `
+            /resource:out\CamScout.exe,app /resource:windows\vendor\ffmpeg.exe,ffmpeg `
             /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll windows\src\Setup.cs
           if ($LASTEXITCODE -ne 0) { throw "setup compile failed" }
 
@@ -84,7 +84,7 @@ jobs:
           choco install upx -y --no-progress | Out-Null
           $st = 'stage'
           New-Item -ItemType Directory -Force $st, "$st\Assets", "$st\licenses" | Out-Null
-          Copy-Item out\CameraFinder.exe $st\
+          Copy-Item out\CamScout.exe $st\
           upx -d -q -o "$st\ffmpeg.exe" windows\vendor\ffmpeg.exe      # store the plain ffmpeg (packers trip virus scans)
           if ($LASTEXITCODE -ne 0) { throw "upx -d failed" }
           Copy-Item windows\store\Assets\* "$st\Assets\"
@@ -105,7 +105,7 @@ jobs:
           & "$env:SDKBIN\makepri.exe" new /pr stage /cf priconfig.xml /mn stage\AppxManifest.xml /of stage\resources.pri /o
           if ($LASTEXITCODE -ne 0) { throw "makepri new failed" }
           New-Item -ItemType Directory -Force out\store | Out-Null
-          & "$env:SDKBIN\makeappx.exe" pack /d stage /p "out\store\CameraFinder-$env:MSIXVER.msix" /o
+          & "$env:SDKBIN\makeappx.exe" pack /d stage /p "out\store\CamScout-$env:MSIXVER.msix" /o
           if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
 
       - name: Test-signed copy (install before it is in the Store)
@@ -113,16 +113,16 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out\test | Out-Null
           $cert = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature `
-                    -FriendlyName "Camera Finder test" -CertStoreLocation "Cert:\CurrentUser\My" `
+                    -FriendlyName "CamScout test" -CertStoreLocation "Cert:\CurrentUser\My" `
                     -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}") -NotAfter (Get-Date).AddYears(2)
           $pw = ConvertTo-SecureString -String "test" -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password $pw | Out-Null
-          Export-Certificate -Cert $cert -FilePath out\test\CameraFinder-test.cer | Out-Null
-          Copy-Item "out\store\CameraFinder-$env:MSIXVER.msix" out\test\CameraFinder-test.msix
-          & "$env:SDKBIN\signtool.exe" sign /fd SHA256 /f test.pfx /p test out\test\CameraFinder-test.msix
+          Export-Certificate -Cert $cert -FilePath out\test\CamScout-test.cer | Out-Null
+          Copy-Item "out\store\CamScout-$env:MSIXVER.msix" out\test\CamScout-test.msix
+          & "$env:SDKBIN\signtool.exe" sign /fd SHA256 /f test.pfx /p test out\test\CamScout-test.msix
           if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
           Copy-Item windows\store\test-install\* out\test\
-          Import-Certificate -FilePath out\test\CameraFinder-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Import-Certificate -FilePath out\test\CamScout-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 
       - name: Windows App Certification Kit (same kind of checks the Store runs)
         shell: pwsh
@@ -131,7 +131,7 @@ jobs:
           $ack = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
           if (-not (Test-Path $ack)) { Write-Host "App Certification Kit not on this runner - skipped"; exit 0 }
           & $ack reset
-          & $ack test -appxpackagepath (Resolve-Path out\test\CameraFinder-test.msix) -reportoutputpath "$PWD\out\wack-report.xml"
+          & $ack test -appxpackagepath (Resolve-Path out\test\CamScout-test.msix) -reportoutputpath "$PWD\out\wack-report.xml"
           if (Test-Path out\wack-report.xml) {
             [xml]$r = Get-Content out\wack-report.xml
             Write-Host ("OVERALL RESULT: " + $r.REPORT.OVERALL_RESULT)
@@ -139,11 +139,11 @@ jobs:
           }
 
       - uses: actions/upload-artifact@v4
-        with: { name: CameraFinder-Store-package, path: out/store/*.msix }
+        with: { name: CamScout-Store-package, path: out/store/*.msix }
       - uses: actions/upload-artifact@v4
-        with: { name: CameraFinder-Store-test-install, path: out/test/* }
+        with: { name: CamScout-Store-test-install, path: out/test/* }
       - uses: actions/upload-artifact@v4
-        with: { name: CameraFinderSetup, path: out/CameraFinderSetup.exe }
+        with: { name: CamScoutSetup, path: out/CamScoutSetup.exe }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: build-reports, path: "out/*.txt\nout/*.xml", if-no-files-found: ignore }
@@ -157,9 +157,9 @@ jobs:
         run: |
           $d = Join-Path $env:RUNNER_TEMP 'windows-dist'
           New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item out\CameraFinderSetup.exe $d\
+          Copy-Item out\CamScoutSetup.exe $d\
           Copy-Item out\store\*.msix $d\
-          Compress-Archive -Path out\test\* -DestinationPath "$d\CameraFinder-Store-test-install.zip" -Force
+          Compress-Archive -Path out\test\* -DestinationPath "$d\CamScout-Store-test-install.zip" -Force
           Copy-Item out\tests.txt $d\
           Copy-Item out\helpertest.txt $d\
           if (Test-Path out\wack-report.xml) { Copy-Item out\wack-report.xml $d\ }

@@ -10,7 +10,7 @@ namespace CamFinder
 {
     /// <summary>
     /// What the app remembers between runs: saved logins (the last one used is filled in at start) and the
-    /// DHCP server values. Kept in %LOCALAPPDATA%\CameraFinder\settings.json. Passwords are encrypted with
+    /// DHCP server values. Kept in %LOCALAPPDATA%\CamScout\settings.json. Passwords are encrypted with
     /// Windows DPAPI for the current Windows user — the file is useless on another PC or another account.
     /// </summary>
     [DataContract]
@@ -27,7 +27,7 @@ namespace CamFinder
         static readonly object Gate = new object();
         static Settings _cur;
         internal static string FilePath = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CameraFinder", "settings.json");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamScout", "settings.json");
 
         public static Settings Current
         {
@@ -40,6 +40,14 @@ namespace CamFinder
         {
             try
             {
+                // Moving from the old name: carry the logins and DHCP values over once.
+                string old = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                                    "CameraFinder", "settings.json");
+                if (!File.Exists(FilePath) && File.Exists(old))
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath));
+                    File.Copy(old, FilePath);
+                }
                 if (File.Exists(FilePath))
                     using (var fs = File.OpenRead(FilePath))
                     {
@@ -121,7 +129,7 @@ namespace CamFinder
 
         public string Password { get { return Unprotect(Secret); } }
 
-        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CameraFinder.login");
+        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("CameraFinder.login");   // keep: older saved passwords use it
 
         static string Protect(string s)
         {

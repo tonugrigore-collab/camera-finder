@@ -39,7 +39,7 @@ object Http {
         if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
         c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
         c.requestMethod = method
-        c.setRequestProperty("User-Agent", "CameraFinder")
+        c.setRequestProperty("User-Agent", "CamScout")
         if (authorization != null) c.setRequestProperty("Authorization", authorization)
         if (body != null) {
             c.doOutput = true
@@ -81,7 +81,7 @@ object Http {
             if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
             c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
             c.requestMethod = "GET"
-            c.setRequestProperty("User-Agent", "CameraFinder")
+            c.setRequestProperty("User-Agent", "CamScout")
             if (auth != null) c.setRequestProperty("Authorization", auth)
             return try {
                 val code = c.responseCode
@@ -148,6 +148,15 @@ object Onvif {
             "xmlns:trt=\"http://www.onvif.org/ver10/media/wsdl\" " +
             "xmlns:tt=\"http://www.onvif.org/ver10/schema\">" + header(user, pass, clockOffsetMs) + "<s:Body>$body</s:Body></s:Envelope>"
         return Http.send("POST", url, "", "", env.toByteArray(Charsets.UTF_8), "application/soap+xml; charset=utf-8", 6000)
+    }
+
+    /** Like soap(), but answers an HTTP Digest/Basic challenge too (some cameras want both logins). */
+    fun soapAuth(url: String, user: String, pass: String, clockOffsetMs: Long, body: String): Pair<Int, String> {
+        val env = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><s:Envelope " +
+            "xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" " +
+            "xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" " +
+            "xmlns:tt=\"http://www.onvif.org/ver10/schema\">" + header(user, pass, clockOffsetMs) + "<s:Body>$body</s:Body></s:Envelope>"
+        return Http.send("POST", url, user, pass, env.toByteArray(Charsets.UTF_8), "application/soap+xml; charset=utf-8", 8000)
     }
 
     private fun header(user: String, pass: String, clockOffsetMs: Long = 0L): String {

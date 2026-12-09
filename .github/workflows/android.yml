@@ -25,18 +25,18 @@ jobs:
         with:
           packages: ''
 
-      - name: Set up Gradle 8.2
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.2'
+          gradle-version: '8.13'
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build debug APK + release bundle (AAB, signed later with the upload key)
+        run: gradle assembleDebug bundleRelease --no-daemon --stacktrace
 
       - name: Upload APK (GitHub artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: CameraFinder-debug-apk
+          name: CamScout-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -50,10 +50,11 @@ jobs:
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -1)
           echo "Found APK: $APK"
           WORK=$(mktemp -d)
-          cp "$APK" "$WORK/CameraFinder.apk"
+          cp "$APK" "$WORK/CamScout.apk"
+          cp app/build/outputs/bundle/release/*.aab "$WORK/CamScout-release-unsigned.aab"
           cd "$WORK"
           git init -q
           git checkout -q -b apk
-          git add CameraFinder.apk
+          git add CamScout.apk CamScout-release-unsigned.aab
           git -c user.email=ci@local -c user.name=CI commit -q -m "APK build ${GITHUB_SHA} [skip ci]"
           git push -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" apk

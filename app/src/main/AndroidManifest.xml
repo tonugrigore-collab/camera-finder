@@ -13,7 +13,7 @@
         android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.CameraFinder">
+        android:theme="@style/Theme.CamScout">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -55,7 +55,7 @@ namespace CamFinder
             _nic.Items.Clear(); _nic.Items.Add(fake); _nic.SelectedIndex = 0;
             demo[6].Type = "NVR";
             Size = new Size(1366, 768);
-            _user.Text = "admin"; ShowLoggedIn("admin", false);
+            _user.Text = "admin"; SetPass("demopass1"); ShowLoggedIn("admin", false);
             foreach (var d in demo) Upsert(d);
             Log("Found 7 devices on 192.168.1.0/24 — model / serial read with the saved login.");
             SetStatus("Done. 7 device(s) found.");

@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
         License.onChange = { runOnUiThread { updateLicenseBar() } }
         License.init(this)
         updateLicenseBar()
-        if (intent?.getBooleanExtra("demo", false) == true) runDemo()
+        if (intent?.getBooleanExtra("demo", false) == true) root.postDelayed({ runDemo() }, 600)
 
         Thread { Oui.ensureLoaded(applicationContext) }.start()
         populateNics()

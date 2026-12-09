@@ -34,6 +34,45 @@ namespace CamFinder
         private Thread _scanThread;
         private volatile bool _scanning;
         private volatile bool _cancel;
+        private static string _demoShot;
+
+        private void RunDemo()
+        {
+            Func<string, string, string, string, string, string, int, Device> D = (ip, mac, brand, vendor, model, serial, heads) =>
+                new Device { Ip = ip, Mac = mac, Brand = brand, Vendor = vendor, Model = model, Serial = serial, Heads = heads,
+                             Type = "Camera", Source = "ONVIF", Mask = "255.255.255.0", Gateway = "192.168.1.1" };
+            var demo = new[] {
+                D("192.168.1.64", "44:19:B6:3A:51:0C", "Hikvision", "Hangzhou Hikvision Digital Technology", "DS-2CD2387G2-LU", "DS-2CD2387G2-LU20231104AAWRK12345678", 1),
+                D("192.168.1.65", "44:19:B6:3A:52:8F", "Hikvision", "Hangzhou Hikvision Digital Technology", "DS-2CD2347G2-LU", "DS-2CD2347G2-LU20230917AAWRL23456789", 1),
+                D("192.168.1.90", "AC:CC:8E:A4:10:22", "Axis", "Axis Communications AB", "P3727-PLE", "ACCC8EA41022", 4),
+                D("192.168.1.91", "AC:CC:8E:B2:7C:05", "Axis", "Axis Communications AB", "P3248-LVE", "ACCC8EB27C05", 1),
+                D("192.168.1.108", "3C:EF:8C:61:0A:7B", "Dahua", "Zhejiang Dahua Technology", "IPC-HDW3849H-AS-PV", "8L0A61PAZ7B2C91", 1),
+                D("192.168.1.120", "00:09:18:5D:22:E1", "Hanwha", "Hanwha Vision", "XNV-8081Z", "ZQ5D22E1T00119A", 1),
+                D("192.168.1.200", "44:19:B6:11:0F:42", "Hikvision", "Hangzhou Hikvision Digital Technology", "DS-7616NXI-K2", "DS-7616NXI-K21620231201CCRRK98765432", 16),
+            };
+            demo[6].Type = "NVR";
+            Size = new Size(1366, 768);
+            _user.Text = "admin"; ShowLoggedIn("admin", false);
+            foreach (var d in demo) Upsert(d);
+            Log("Found 7 devices on 192.168.1.0/24 — model / serial read with the saved login.");
+            SetStatus("Done. 7 device(s) found.");
+            var t = new System.Windows.Forms.Timer { Interval = 2500 };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                try
+                {
+                    using (var bmp = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                        bmp.Save(_demoShot, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                catch { }
+                Close();
+            };
+            t.Start();
+        }
 
         [STAThread]
         static int Main(string[] args)
@@ -47,6 +86,8 @@ namespace CamFinder
             // The app runs as a normal user; features that need admin rights ask for them when used (see Admin).
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // Store screenshots: "--demo shot.png" fills sample cameras, saves a picture of the window and exits.
+            if (args.Length == 2 && args[0] == "--demo") { _demoShot = args[1]; }
             Application.Run(new MainForm());
             return 0;
         }
@@ -186,6 +227,7 @@ namespace CamFinder
             top.Controls.Add(_buy);
             Shown += (s, e) =>
             {
+                if (_demoShot != null) { RunDemo(); return; }
                 IntPtr h = Handle;
                 new Thread(() =>
                 {

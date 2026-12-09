@@ -82,6 +82,17 @@ jobs:
           Write-Host "CamScout.exe started OK (pid $($p.Id))"
           Stop-Process -Id $p.Id -Force
 
+      - name: Store screenshots (sample cameras)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop } catch { Write-Host "resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+          $p = Start-Process out\CamScout.exe -ArgumentList '--demo', "$PWD\out\shot-main.png" -PassThru
+          $p.WaitForExit(30000) | Out-Null
+          if (Test-Path out\shot-main.png) { Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile("$PWD\out\shot-main.png"); Write-Host "shot: $($i.Width)x$($i.Height)"; $i.Dispose() } else { Write-Host "no screenshot" }
+
       - name: Build classic installer (CamScoutSetup.exe)
         shell: pwsh
         run: |
@@ -175,6 +186,7 @@ jobs:
           Copy-Item out\tests.txt $d\
           Copy-Item out\helpertest.txt $d\
           if (Test-Path out\wack-report.xml) { Copy-Item out\wack-report.xml $d\ }
+          if (Test-Path out\shot-main.png) { Copy-Item out\shot-main.png $d\ }
           "$env:APPVER  $env:GITHUB_SHA" | Set-Content "$d\BUILD.txt"
           Set-Location $d
           git init -q; git checkout -q -b windows-dist

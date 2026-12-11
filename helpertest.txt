@@ -1,0 +1,11 @@
+PASS  found a network adapter (Ethernet 3 10.1.0.102)
+PASS  helper answers PING
+PASS  temporary IP added through the helper (ok)
+PASS  Windows shows the temporary IP on the adapter
+PASS  temporary IP removed through the helper
+PASS  helper refuses to remove an IP it didn't add
+PASS  helper refuses unknown requests
+PASS  WMI finds the adapter's IP settings (replaces netsh)
+PASS  helper started for another window refuses and exits (code 2)
+
+ALL GOOD

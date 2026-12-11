@@ -22,8 +22,8 @@ class SavedLogin(val user: String, val secret: String) {
 }
 
 object Logins {
-    private const val PREFS = "camscout"
-    private const val KEY_ALIAS = "camscout-logins"
+    private const val PREFS = "totalcamfinder"
+    private const val KEY_ALIAS = "totalcamfinder-logins"
 
     fun all(ctx: Context): MutableList<SavedLogin> {
         val a = try { JSONArray(prefs(ctx).getString("logins", "[]")) } catch (_: Exception) { JSONArray() }

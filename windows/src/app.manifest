@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.0.0.0" name="CamScout.app" type="win32"/>
+  <assemblyIdentity version="1.0.0.0" name="TotalCamFinder.app" type="win32"/>
   <!-- Runs as the normal user. Features that need admin rights (temporary IP, Clone IP/MAC) ask for them
        when used, through an on-demand elevated helper (Admin.cs) - required for the Microsoft Store. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">

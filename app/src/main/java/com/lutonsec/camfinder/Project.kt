@@ -8,7 +8,7 @@ import java.io.File
  * A project = one site scanned in parts (a PoE switch that can't power every camera at once, cameras moved
  * between ports…). Each part keeps its own copy of the devices + pictures, so the final report works with
  * those cameras unplugged. Merging: same MAC = one record (newest values win, IP change noted); MAC-less
- * devices match by IP; two different devices on the same IP = IP conflict. Saved as JSON (*.camscout),
+ * devices match by IP; two different devices on the same IP = IP conflict. Saved as JSON (*.cfproject, same as Windows),
  * the same logic as the Windows app.
  */
 class Project(val file: File) {
@@ -66,7 +66,7 @@ class Project(val file: File) {
     }
 
     companion object {
-        const val EXT = "camscout"
+        const val EXT = "cfproject"     // same project files as the Windows app
 
         fun dir(filesDir: File) = File(filesDir, "projects").apply { mkdirs() }
 

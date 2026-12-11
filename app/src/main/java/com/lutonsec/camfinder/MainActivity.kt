@@ -57,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        title = "CamScout  v" + BuildConfig.VERSION_NAME
+        title = "TotalCamFinder  v" + BuildConfig.VERSION_NAME
         nicSpinner = findViewById(R.id.nicSpinner)
         userField = findViewById(R.id.userField)
         passField = findViewById(R.id.passField)
@@ -569,7 +569,7 @@ class MainActivity : AppCompatActivity() {
                 val i = Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "CamScout report")
+                    putExtra(Intent.EXTRA_SUBJECT, "TotalCamFinder report")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 try { startActivity(Intent.createChooser(i, "Share report")) } catch (e: Exception) { toast(e.message ?: "Share failed") }
@@ -659,13 +659,13 @@ class MainActivity : AppCompatActivity() {
             "• Change IP — every brand\n• Live view of every head\n• Reports (PDF / Excel / web) with pictures\n" +
             "• Projects — scan a site in parts, one report\n• Factory reset and reboot\n\n" +
             "Free forever: find cameras, open them in the browser, reset help."
-        AlertDialog.Builder(this).setTitle("CamScout full version").setMessage(msg)
+        AlertDialog.Builder(this).setTitle("TotalCamFinder full version").setMessage(msg)
             .setPositiveButton("Buy") { _, _ -> if (!License.buy(this)) toast("Google Play isn't ready — check the internet and try again.") }
             .setNegativeButton("Not now", null).show()
     }
 
     // ---- projects: scan a site in parts, export one merged report ----
-    private fun prefs() = getSharedPreferences("camscout", Context.MODE_PRIVATE)
+    private fun prefs() = getSharedPreferences("totalcamfinder", Context.MODE_PRIVATE)
 
     private fun showProject() {
         if (project == null) {
@@ -788,7 +788,7 @@ class MainActivity : AppCompatActivity() {
                 val devs = merged.map { it.dev }.sortedBy { Report.ipSortKey(it.ip) }
                 val snaps = HashMap<String, List<String?>>()
                 for (m in merged) m.snapshots?.let { snaps[m.dev.key] = it }
-                val ex = ReportExtras("CamScout — ${pr.name}", "${pr.parts.size} part(s)",
+                val ex = ReportExtras("TotalCamFinder — ${pr.name}", "${pr.parts.size} part(s)",
                     merged.associate { it.dev.key to it.noteText },
                     merged.filter { it.conflict }.map { it.dev.key }.toSet(),
                     merged.filter { it.ipChanged && !it.conflict }.map { it.dev.key }.toSet())

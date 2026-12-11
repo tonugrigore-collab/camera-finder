@@ -23,7 +23,7 @@ import com.android.billingclient.api.QueryPurchasesParams
 object License {
     const val PRODUCT = "full_version"
     const val TRIAL_DAYS = 7
-    private const val PREFS = "camscout"
+    private const val PREFS = "totalcamfinder"
 
     private var client: BillingClient? = null
     private var details: ProductDetails? = null

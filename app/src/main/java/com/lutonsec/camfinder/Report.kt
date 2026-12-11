@@ -65,7 +65,7 @@ object Report {
     fun ipSortKey(ip: String): Long = try { NetUtil.ipToInt(ip).toLong() and 0xFFFFFFFFL } catch (_: Exception) { Long.MAX_VALUE }
 
     fun fileName(fmt: Int): String =
-        "CamScout-report-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) +
+        "TotalCamFinder-report-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) +
             when (fmt) { 0 -> ".pdf"; 1 -> ".csv"; else -> ".html" }
 
     private fun header(c: String) = if (c == SNAP) "Snapshot" else c
@@ -87,7 +87,7 @@ object Report {
         cur = ex
         val sb = StringBuilder()
         sb.append("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-        sb.append("<title>CamScout report</title><style>")
+        sb.append("<title>TotalCamFinder report</title><style>")
         sb.append("body{font-family:Segoe UI,Roboto,Arial,sans-serif;margin:24px;color:#1a1a1a}")
         sb.append("h1{font-size:19px;margin:0 0 2px}.sub{color:#666;font-size:12px;margin-bottom:16px}")
         sb.append("table{border-collapse:collapse;width:100%;font-size:12px}")
@@ -99,7 +99,7 @@ object Report {
         sb.append("td.nosnap{color:#999;text-align:center}")
         sb.append("tr.conflict td{background:#ffd6d6!important}tr.changed td{background:#fff4cc!important}")
         sb.append("tr{page-break-inside:avoid}@media print{body{margin:10px}}</style></head><body>")
-        sb.append("<h1>").append(esc(ex?.title ?: "CamScout — device report")).append("</h1>")
+        sb.append("<h1>").append(esc(ex?.title ?: "TotalCamFinder — device report")).append("</h1>")
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
         sb.append("<div class=\"sub\">").append(esc(now)).append(" · ")
             .append(if (ex != null && ex.subtitle.isNotEmpty()) esc(ex.subtitle) + " · " else "").append(devs.size)
@@ -259,7 +259,7 @@ object Report {
                 val c: Canvas = page.canvas
                 var top = m
                 if (p == 0) {
-                    c.drawText(ex?.title ?: "CamScout — device report", m, top + 15f, Paint(bold).apply { textSize = 15f })
+                    c.drawText(ex?.title ?: "TotalCamFinder — device report", m, top + 15f, Paint(bold).apply { textSize = 15f })
                     c.drawText("$date  ·  " + (if (ex != null && ex.subtitle.isNotEmpty()) ex.subtitle + "  ·  " else "") + "${devs.size} " + (if (devs.size == 1) "device" else "devices"), m, top + 28f,
                         Paint(reg).apply { textSize = 9f; color = Color.rgb(102, 102, 102) })
                     top += titleH
@@ -332,7 +332,7 @@ object Report {
                     }
                     top += h
                 }
-                val foot = "CamScout report  ·  page ${p + 1} of ${pages.size}"
+                val foot = "TotalCamFinder report  ·  page ${p + 1} of ${pages.size}"
                 val fp = Paint(reg).apply { textSize = 8f; color = Color.rgb(128, 128, 128) }
                 c.drawText(foot, pw - m - fp.measureText(foot), ph - m + 4f, fp)
                 doc.finishPage(page)

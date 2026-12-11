@@ -34,11 +34,11 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             mkdir -p shots
             adb shell settings put system user_rotation 0
-            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true ; sleep 6 ; adb exec-out screencap -p > shots/phone-1-list.png
-            adb shell am force-stop com.camscout.app
-            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot actions ; sleep 6 ; adb exec-out screencap -p > shots/phone-2-actions.png
-            adb shell am force-stop com.camscout.app
-            adb shell am start -W -n com.camscout.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot export ; sleep 6 ; adb exec-out screencap -p > shots/phone-3-export.png
+            adb shell am start -W -n com.totalcamfinder.app/com.lutonsec.camfinder.MainActivity --ez demo true ; sleep 6 ; adb exec-out screencap -p > shots/phone-1-list.png
+            adb shell am force-stop com.totalcamfinder.app
+            adb shell am start -W -n com.totalcamfinder.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot actions ; sleep 6 ; adb exec-out screencap -p > shots/phone-2-actions.png
+            adb shell am force-stop com.totalcamfinder.app
+            adb shell am start -W -n com.totalcamfinder.app/com.lutonsec.camfinder.MainActivity --ez demo true --es shot export ; sleep 6 ; adb exec-out screencap -p > shots/phone-3-export.png
       - name: Publish to shots branch
         env:
           TOKEN: ${{ github.token }}

@@ -55,7 +55,7 @@ class HelperTest
         Admin.Shutdown();
 
         // A helper started for ANOTHER window must refuse to serve this one.
-        string name = "CamScout-test-" + Guid.NewGuid().ToString("N");
+        string name = "TotalCamFinder-test-" + Guid.NewGuid().ToString("N");
         using (var srv = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
         {
             int notMe = Process.GetCurrentProcess().Id == 4 ? 8 : 4;    // the System process: certainly not us

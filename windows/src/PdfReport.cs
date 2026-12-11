@@ -202,7 +202,7 @@ namespace CamFinder
                     top -= h;
                 }
                 // footer
-                string foot = "CamScout report  ·  page " + (p + 1) + " of " + pages.Count;
+                string foot = "TotalCamFinder report  ·  page " + (p + 1) + " of " + pages.Count;
                 Text(c, PW - M - Width(foot, false, 8f), M - 2, foot, false, 8f, 0.5f);
 
                 int content = pdf.Reserve();
@@ -217,7 +217,7 @@ namespace CamFinder
             foreach (var kd in kids) kb.Append(kd).Append(" 0 R ");
             pdf.Set(pagesObj, "<< /Type /Pages /Kids [" + kb + "] /Count " + kids.Count + " >>");
             pdf.Set(catalog, "<< /Type /Catalog /Pages " + pagesObj + " 0 R >>");
-            return pdf.Finish(catalog, "CamScout report " + date);
+            return pdf.Finish(catalog, "TotalCamFinder report " + date);
         }
 
         private static string Header(string col) { return col == ExportForm.SnapCol ? "Snapshot" : col; }
@@ -417,7 +417,7 @@ namespace CamFinder
             public byte[] Finish(int catalog, string title)
             {
                 int info = Reserve();
-                Set(info, "<< /Title (" + PdfString(title) + ") /Producer (CamScout) >>");
+                Set(info, "<< /Title (" + PdfString(title) + ") /Producer (TotalCamFinder) >>");
                 var ms = new MemoryStream();
                 Action<string> w = s => { var b = Encoding.ASCII.GetBytes(s); ms.Write(b, 0, b.Length); };
                 w("%PDF-1.4\n");

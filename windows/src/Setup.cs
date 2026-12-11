@@ -9,15 +9,15 @@ using Microsoft.Win32;
 namespace CamFinderSetup
 {
     /// <summary>
-    /// Self-contained installer for CamScout. Embeds CamScout.exe, installs it per-user to
-    /// %LOCALAPPDATA%\CamScout, creates Start-menu + desktop shortcuts (flagged Run-as-administrator so
+    /// Self-contained installer for TotalCamFinder. Embeds TotalCamFinder.exe, installs it per-user to
+    /// %LOCALAPPDATA%\TotalCamFinder, creates Start-menu + desktop shortcuts (flagged Run-as-administrator so
     /// the temporary-IP feature works), and registers an uninstaller in Add/Remove Programs. Run with
     /// /uninstall to remove. No admin needed to install; no external tools.
     /// </summary>
     public class SetupForm : Form
     {
-        const string AppName = "CamScout";
-        const string ExeName = "CamScout.exe";
+        const string AppName = "TotalCamFinder";
+        const string ExeName = "TotalCamFinder.exe";
 
         static string InstallDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName); } }
         static string StartMenuDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName); } }

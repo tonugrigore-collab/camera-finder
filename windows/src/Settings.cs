@@ -10,7 +10,7 @@ namespace CamFinder
 {
     /// <summary>
     /// What the app remembers between runs: saved logins (the last one used is filled in at start) and the
-    /// DHCP server values. Kept in %LOCALAPPDATA%\CamScout\settings.json. Passwords are encrypted with
+    /// DHCP server values. Kept in %LOCALAPPDATA%\TotalCamFinder\settings.json. Passwords are encrypted with
     /// Windows DPAPI for the current Windows user — the file is useless on another PC or another account.
     /// </summary>
     [DataContract]
@@ -27,7 +27,7 @@ namespace CamFinder
         static readonly object Gate = new object();
         static Settings _cur;
         internal static string FilePath = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CamScout", "settings.json");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TotalCamFinder", "settings.json");
 
         public static Settings Current
         {
@@ -41,8 +41,9 @@ namespace CamFinder
             try
             {
                 // Moving from the old name: carry the logins and DHCP values over once.
-                string old = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                                    "CameraFinder", "settings.json");
+                string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string old = System.IO.Path.Combine(la, "CamScout", "settings.json");          // 3.0 test name
+                if (!File.Exists(old)) old = System.IO.Path.Combine(la, "CameraFinder", "settings.json");
                 if (!File.Exists(FilePath) && File.Exists(old))
                 {
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath));

@@ -37,7 +37,7 @@ namespace CamFinder
             req.ReadWriteTimeout = timeoutMs;
             req.AllowWriteStreamBuffering = true;    // so the body can be resent after a 401 challenge
             req.KeepAlive = false;
-            req.UserAgent = "CamScout";
+            req.UserAgent = "TotalCamFinder";
             if (!string.IsNullOrEmpty(user))
             {
                 var cache = new CredentialCache();

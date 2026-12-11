@@ -39,7 +39,7 @@ object Http {
         if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
         c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
         c.requestMethod = method
-        c.setRequestProperty("User-Agent", "CamScout")
+        c.setRequestProperty("User-Agent", "TotalCamFinder")
         if (authorization != null) c.setRequestProperty("Authorization", authorization)
         if (body != null) {
             c.doOutput = true
@@ -81,7 +81,7 @@ object Http {
             if (c is HttpsURLConnection) { c.sslSocketFactory = trustAll; c.hostnameVerifier = HostnameVerifier { _, _ -> true } }
             c.connectTimeout = timeout; c.readTimeout = timeout; c.useCaches = false
             c.requestMethod = "GET"
-            c.setRequestProperty("User-Agent", "CamScout")
+            c.setRequestProperty("User-Agent", "TotalCamFinder")
             if (auth != null) c.setRequestProperty("Authorization", auth)
             return try {
                 val code = c.responseCode

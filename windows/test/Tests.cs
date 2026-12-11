@@ -10,7 +10,7 @@ class Tests
 
     static int Main()
     {
-        Console.WriteLine("CamScout core tests");
+        Console.WriteLine("TotalCamFinder core tests");
 
         // IpToUint is network byte order: 1.2.3.4 -> bytes 01 02 03 04 -> uint 0x04030201 on LE
         uint u = NetUtil.IpToUint(IPAddress.Parse("1.2.3.4"));

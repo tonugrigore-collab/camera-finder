@@ -118,7 +118,7 @@ namespace CamFinder
             using (var sfd = new SaveFileDialog())
             {
                 sfd.Title = "New project — name it after the site";
-                sfd.Filter = "CamScout project (*" + Project.Extension + ")|*" + Project.Extension;
+                sfd.Filter = "TotalCamFinder project (*" + Project.Extension + ")|*" + Project.Extension;
                 sfd.FileName = "Site " + DateTime.Now.ToString("yyyy-MM-dd") + Project.Extension;
                 if (sfd.ShowDialog(this) != DialogResult.OK) return false;
                 try { _p = Project.Create(sfd.FileName); }
@@ -134,7 +134,7 @@ namespace CamFinder
         {
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Filter = "CamScout project (*" + Project.Extension + ")|*" + Project.Extension;
+                ofd.Filter = "TotalCamFinder project (*" + Project.Extension + ")|*" + Project.Extension;
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
                 try { _p = Project.Load(ofd.FileName); }
                 catch (Exception ex) { MessageBox.Show(this, "Couldn't open the project:\n" + ex.Message, "Project"); return; }
@@ -272,7 +272,7 @@ namespace CamFinder
             foreach (var m in merged) map[m.Dev] = m;
             var data = new ReportData
             {
-                Title = "CamScout — " + _p.Name,
+                Title = "TotalCamFinder — " + _p.Name,
                 Subtitle = _p.Parts.Count + " part" + (_p.Parts.Count == 1 ? "" : "s"),
                 SnapOf = d => map[d].Snapshots,
                 NoteOf = d => map[d].NoteText,

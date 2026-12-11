@@ -36,7 +36,7 @@ jobs:
       - name: Upload APK (GitHub artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: CamScout-debug-apk
+          name: TotalCamFinder-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -50,11 +50,11 @@ jobs:
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -1)
           echo "Found APK: $APK"
           WORK=$(mktemp -d)
-          cp "$APK" "$WORK/CamScout.apk"
-          cp app/build/outputs/bundle/release/*.aab "$WORK/CamScout-release-unsigned.aab"
+          cp "$APK" "$WORK/TotalCamFinder.apk"
+          cp app/build/outputs/bundle/release/*.aab "$WORK/TotalCamFinder-release-unsigned.aab"
           cd "$WORK"
           git init -q
           git checkout -q -b apk
-          git add CamScout.apk CamScout-release-unsigned.aab
+          git add TotalCamFinder.apk TotalCamFinder-release-unsigned.aab
           git -c user.email=ci@local -c user.name=CI commit -q -m "APK build ${GITHUB_SHA} [skip ci]"
           git push -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" apk

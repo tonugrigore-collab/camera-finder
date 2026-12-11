@@ -18,7 +18,7 @@ namespace CamFinder
     /// The app itself runs as a normal user. The first time a feature needs admin rights (temporary IP to reach
     /// an off-subnet camera, Clone IP, Clone MAC, the DHCP server's address), Windows asks once and a small
     /// elevated copy of this app — the "helper" — starts in the background. It does only these jobs, only for the
-    /// CamScout window that started it, and closes with the app (removing any temporary IPs it added).
+    /// TotalCamFinder window that started it, and closes with the app (removing any temporary IPs it added).
     /// If the app is already running as administrator, the work is done directly with no helper.
     ///
     /// Wire: the app owns the named pipe (so no integrity-level tricks are needed), the helper connects to it,
@@ -75,7 +75,7 @@ namespace CamFinder
             if ((DateTime.UtcNow - _declinedAt).TotalSeconds < 60)
             { error = "Needs administrator permission (Windows asked and it was declined)."; return false; }
 
-            string name = "CamScout-" + Guid.NewGuid().ToString("N");
+            string name = "TotalCamFinder-" + Guid.NewGuid().ToString("N");
             _pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
             try
             {
@@ -174,7 +174,7 @@ namespace CamFinder
                 case "DELIP":     // DELIP ctx
                 {
                     uint ctx = uint.Parse(a[1]);
-                    lock (added) { if (!added.Remove(ctx)) return new[] { "ERR", "Not a temporary IP added by CamScout." }; }
+                    lock (added) { if (!added.Remove(ctx)) return new[] { "ERR", "Not a temporary IP added by TotalCamFinder." }; }
                     try { Native.DeleteIPAddress(ctx); } catch { }
                     return new[] { "OK" };
                 }

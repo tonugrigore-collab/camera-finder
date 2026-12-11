@@ -9,12 +9,12 @@ using Windows.Services.Store;
 namespace CamFinder
 {
     /// <summary>
-    /// Trial + full version, sold through the Microsoft Store: CamScout is a paid app with a 7-day free trial set in
+    /// Trial + full version, sold through the Microsoft Store: TotalCamFinder is a paid app with a 7-day free trial set in
     /// Partner Center. The Store keeps the trial per Microsoft account, so reinstalling doesn't restart it.
     /// After the trial the free version still finds cameras, opens them in the browser, pings and shows reset help;
     /// buying unlocks everything for good.
     ///
-    /// Not installed from a package (the classic CamScoutSetup.exe, Grigore's own copy) = full.
+    /// Not installed from a package (the classic TotalCamFinderSetup.exe, Grigore's own copy) = full.
     /// The test-signed package (publisher CN=LutonAppsTest) = full, so it can be tested before the Store.
     /// The Store calls are compiled only into the real app (STORE symbol); tests build without them.
     /// </summary>
@@ -102,7 +102,7 @@ namespace CamFinder
                 var ctx = StoreContext.GetDefault();
                 InitWindow(ctx, hwnd);
                 var pr = await ctx.GetStoreProductForCurrentAppAsync();
-                if (pr.Product == null) return "The Microsoft Store couldn't find CamScout right now. Check the internet and try again.";
+                if (pr.Product == null) return "The Microsoft Store couldn't find TotalCamFinder right now. Check the internet and try again.";
                 var r = await pr.Product.RequestPurchaseAsync();
                 if (r.Status == StorePurchaseStatus.Succeeded || r.Status == StorePurchaseStatus.AlreadyPurchased)
                 {

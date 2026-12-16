@@ -1,6 +1,6 @@
 {
-  "_comment": "Copy these three values from Partner Center > your app > Product management > Product identity. Placeholders until the name is reserved.",
-  "Name": "LutonApps.TotalCamFinder",
-  "Publisher": "CN=LutonAppsTest",
-  "PublisherDisplayName": "Luton Apps"
+  "_comment": "From Partner Center > TotalCamFinder > Product identity (Store ID 9PDQLNRW2S83), reserved Dec 15, 2026.",
+  "Name": "SongPerformance.TotalCamFinder",
+  "Publisher": "CN=92ECCE26-637B-4907-AF45-278958894E71",
+  "PublisherDisplayName": "SongPerformance"
 }

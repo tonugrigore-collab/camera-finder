@@ -1,0 +1,67 @@
+# TotalCamFinder: full handoff (status as of Dec 17, 2026)
+
+Read this first in any new chat. Owner: Grigore Tonu, Luton Security Inc., Ontario.
+The app was named Camera Finder, then CamScout (Dec 9), and has been **TotalCamFinder** since Dec 10.
+
+## Rules from Grigore
+- Never change anything in his other apps (SongPerformance, TotalInvoice, TotalNotes, DoubleRec...). Only the SongPerformance chat may touch SongPerformance's repo or site.
+- Cloudflare Worker "falling-union-9746" was NOT made by this app's chat. Don't delete or change it.
+- No password cracking or login bypass for cameras. Never retry a rejected camera password.
+- Claude must not accept agreements/terms, type his passwords or codes, or enter payment details. He clicks those himself.
+- Fix known upcoming requirements right away, not later.
+
+## What the app does
+Finds IP cameras of every brand on the network and names the maker. Shows and changes their IP (Hikvision, Axis, Dahua, Reolink, ONVIF), runs a DHCP server, and opens the camera in the browser.
+- Login button with saved logins: usernames are shown, passwords stay hidden (Windows DPAPI, Android Keystore AES-GCM). It remembers the last DHCP values.
+- Projects (.cfproject, the same JSON on Windows and Android). They merge reports, merge cameras with the same MAC, mark an IP change in yellow and the same IP with a different MAC in red. The last project reopens at start.
+- PDF/CSV reports.
+- Android: an off-range dialog tells him to "set the tester's IP". His tester X9-MOVTADHS Pro (Android 7.1) has no root, so the app can't change the tester's IP or run DHCP on it.
+
+## Code and builds
+- Repo: github.com/tonugrigore-collab/camera-finder. Android is at the root, Windows (C# WinForms) is under `windows/`.
+- CI (GitHub Actions):
+  - `android.yml` builds the APK and an unsigned AAB → branch `apk`.
+  - `windows.yml` builds the exe, the installer, the MSIX and the WACK test → branch `windows-dist`.
+  - `android-shots.yml` takes emulator screenshots → branch `shots`.
+- Android: package `com.totalcamfinder.app`, version 3.0 (versionCode 11), target SDK 36, Play Billing 8.0.0.
+  - License: 7-day full trial, then the free version with limits until the `full_version` purchase. Debug builds are always full.
+- Windows: `StoreLicense.cs` is built with /define:STORE. A Store trial gives the full app; after it, the paid features are gated by Gate() and a "Buy full version" link. Copies installed outside the Store are always full. `--demo shot.png` makes the Store screenshots.
+- Store identity (`windows/store/identity.json`):
+  - Name SongPerformance.TotalCamFinder
+  - Publisher CN=92ECCE26-637B-4907-AF45-278958894E71
+  - Display name SongPerformance (Grigore decided to keep this publisher name)
+- **Android signing key:** `camscout-upload.jks`, alias `camscout-upload`. The password is in `README-KEEP-SAFE.txt`. Grigore has both files (sent Dec 10). They are NOT in GitHub. If they are lost, Play updates need an upload-key reset. Sign the AAB with jarsigner.
+- Store pictures are in `store-assets/`:
+  - feature graphic 1024x500
+  - icon 512
+  - phone screenshots: 1080x2160 for Play
+  - Windows screenshot 1366x768
+
+## Prices
+- Windows: US$29.99 one-time, with a 7-day free trial.
+- Android: free download, 7-day trial, US$9.99 one-time in-app purchase `full_version`.
+
+## Websites and email
+- Privacy page: https://totalcamfinder.pages.dev (Cloudflare Pages project "totalcamfinder", from `site/`).
+- The old Cloudflare Pages project "camscout" can be deleted, but only with Grigore's OK.
+- App email: totalcamfinderapp@gmail.com. Grigore isn't sure he can create it. If he can't, the fallback is contact@songperformance.app, to be changed in the Play contact details, `site/index.html` (then redeploy) and the app texts.
+- The listing texts are in the Claude Doc "launch kit": https://claude.ai/artifact/NqhqtpxShBn28rKkU2LVeD
+
+## Microsoft Store: reserved, not submitted
+- Partner Center: TotalCamFinder, Store ID **9PDQLNRW2S83**, reserved Dec 15 (https://apps.microsoft.com/detail/9PDQLNRW2S83).
+- Sign in with admin@lutonsecurity.onmicrosoft.com (Entra tenant 5d1a157b-9b20-4d4e-9997-f5185ce94318, made Dec 10).
+  - Microsoft support (Paramjit Singh) fixed the reservation error.
+- The package is TotalCamFinder-3.0.0.0.msix (x64). WACK gives WARNING only. It's on branch `windows-dist`.
+- **Still to do:**
+  - Claude fills in: price $29.99 with a 7-day trial, listing text, restricted capability notes (runFullTrust, allowElevation: needed for network adapter/DHCP changes), age rating.
+  - Grigore drags in the MSIX and the screenshot, then clicks Submit.
+
+## Google Play: set up, not released
+- Account "Luton Apps", app id 4974739660281973458, "TotalCamFinder: IP Cameras".
+- Already done: listing text, privacy URL, Ads No, sign-in note (no sign-in; everything unlocked 7 days), 18+, Advertising ID No, government/financial/health none, trader status, Data safety (no data collected), category Tools, contact details.
+- **Grigore's steps:**
+  1. The email decision (above).
+  2. Drag in the icon, the feature graphic and 3 phone screenshots, then Save.
+  3. Upload TotalCamFinder-3.0.aab under Internal testing → Create new release.
+  4. Fill in the content rating questionnaire (IARC terms).
+- **Claude's steps after that** (only with his clear go-ahead): create `full_version` at $9.99, set up the release, send it for review.

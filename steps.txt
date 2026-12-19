@@ -1,0 +1,19 @@
+1.01 start
+10.15 tap 192.168.1.90
+17.25 tap Change IP / settings
+30.49 typed ip
+39.06 tap Cancel
+43.48 tap 192.168.1.64
+48.54 tap Reset help
+56.56 tap Close
+60.91 tap ▼
+67.95 MISSING Close
+72.60 tap Project
+79.09 tap New project
+88.63 typed name
+94.87 tap Create
+101.66 tap Add current scan
+111.95 tap Close
+116.50 tap Export
+123.58 tap Export
+131.96 end

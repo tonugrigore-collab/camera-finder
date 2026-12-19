@@ -11,7 +11,7 @@ tap(){ # tap the first element whose text equals $1, else contains $1
 import sys,re,xml.etree.ElementTree as ET
 want=sys.argv[1]; r=ET.parse(sys.argv[2]).getroot()
 nodes=list(r.iter('node'))
-hit=[n for n in nodes if n.get('text')==want] or [n for n in nodes if want in (n.get('text') or '')]
+w=want.lower(); hit=[n for n in nodes if (n.get('text') or '').lower()==w] or [n for n in nodes if w in (n.get('text') or '').lower()]
 if hit:
   a,b,c,d=map(int,re.findall(r'\d+',hit[0].get('bounds')))
   print((a+c)//2,(b+d)//2)
@@ -37,15 +37,24 @@ for n in ET.parse(sys.argv[1]).getroot().iter('node'):
   if n.get('class')=='android.widget.EditText':
     a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break
 PY
-if [ -s /tmp/f ]; then adb shell input tap $(cat /tmp/f); adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2; do adb shell input keyevent KEYCODE_DEL; done; adb shell input text 95; log "typed ip"; fi
+if [ -s /tmp/f ]; then adb shell input tap $(cat /tmp/f); adb shell input keyevent KEYCODE_MOVE_END; for i in 1 2; do adb shell input keyevent KEYCODE_DEL; done; adb shell input text 95; log "typed ip"; sleep 2; adb shell input keyevent KEYCODE_BACK; fi
 sleep 3; shot s3-changeip
 tap "Cancel" d; sleep 2
 tap "192.168.1.64" e; sleep 2
 tap "Reset help" f; sleep 5; shot s4-resethelp
 tap "Close" g; sleep 2
+tap "▼" g2; sleep 4; shot s4b-logins
+tap "Close" g3; sleep 2
 tap "Project" h; sleep 3; shot s5-projects
 tap "New project" i; sleep 2
-adb shell input text Warehouse; log "typed name"; sleep 2
+dump i2; python3 - out/ui-i2.xml > /tmp/f <<'PY'
+import sys,re,xml.etree.ElementTree as ET
+for n in ET.parse(sys.argv[1]).getroot().iter('node'):
+  if n.get('class')=='android.widget.EditText':
+    a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break
+PY
+[ -s /tmp/f ] && adb shell input tap $(cat /tmp/f); sleep 1
+adb shell input text Warehouse; log "typed name"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Create" j; sleep 3; shot s6-project
 tap "Add current scan" k; sleep 4; shot s7-project-added
 tap "Close" l; sleep 2

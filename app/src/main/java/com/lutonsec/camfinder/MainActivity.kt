@@ -855,6 +855,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun clearTempIps() { for (t in tempIps) Root.delTempIp(t.first, t.second, t.third); tempIps.clear() }
     private fun launch(url: String) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) { toast(e.message ?: "open failed") } }
+    // Menu: "More apps from us" (the shared list of our other apps).
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        menu.add(0, 1, 0, "More apps from us")
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == 1) { MoreApps.show(this); return true }
+        return super.onOptionsItemSelected(item)
+    }
+
     private fun toast(m: String) = runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
     private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

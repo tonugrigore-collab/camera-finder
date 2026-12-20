@@ -16,7 +16,7 @@ namespace CamFinder
         private TextBox _pass, _port;
         private ComboBox _user;          // saved logins (user names only — passwords stay hidden)
         private Label _loginState;
-        public const string Version = "v3.0 (2026-12-09)";   // bump each build so you can tell versions apart
+        public const string Version = "v3.0.1 (2026-12-20)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -228,6 +228,9 @@ namespace CamFinder
             _buy = new LinkLabel { AutoSize = true, Location = new Point(1206, 27), Visible = false, Text = "Buy full version" };
             _buy.LinkClicked += (s, e) => BuyNow();
             top.Controls.Add(_buy);
+            var more = new LinkLabel { AutoSize = true, Location = new Point(1206, 8), Text = "More apps from us" };
+            more.LinkClicked += (s, e) => MoreApps.Show(this, this);
+            top.Controls.Add(more);
             Shown += (s, e) =>
             {
                 if (_demoShot != null) { RunDemo(); return; }

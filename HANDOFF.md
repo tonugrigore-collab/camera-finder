@@ -39,8 +39,8 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
   - Windows screenshot 1366x768
 
 ## Prices
-- Windows: US$29.99 one-time, with a 7-day free trial.
-- Android: free download, 7-day trial, US$9.99 one-time in-app purchase `full_version`.
+- Windows: US$39.99 one-time, with a 7-day free trial.
+- Android: free download, 7-day trial, US$14.99 one-time in-app purchase `full_version`.
 
 ## Websites and email
 - Privacy page: https://totalcamfinder.pages.dev (Cloudflare Pages project "totalcamfinder", from `site/`).
@@ -54,7 +54,7 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
   - Microsoft support (Paramjit Singh) fixed the reservation error.
 - The package is TotalCamFinder-3.0.0.0.msix (x64). WACK gives WARNING only. It's on branch `windows-dist`.
 - **Still to do:**
-  - Claude fills in: price $29.99 with a 7-day trial, listing text, restricted capability notes (runFullTrust, allowElevation: needed for network adapter/DHCP changes), age rating.
+  - Claude fills in: price $39.99 with a 7-day trial, listing text, restricted capability notes (runFullTrust, allowElevation: needed for network adapter/DHCP changes), age rating.
   - Grigore drags in the MSIX and the screenshot, then clicks Submit.
 
 ## Google Play: set up, not released
@@ -65,4 +65,4 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
   2. Drag in the icon, the feature graphic and 3 phone screenshots, then Save.
   3. Upload TotalCamFinder-3.0.aab under Internal testing → Create new release.
   4. Fill in the content rating questionnaire (IARC terms).
-- **Claude's steps after that** (only with his clear go-ahead): create `full_version` at $9.99, set up the release, send it for review.
+- **Claude's steps after that** (only with his clear go-ahead): set up the release, send it for review.

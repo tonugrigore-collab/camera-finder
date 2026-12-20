@@ -44,7 +44,7 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
 ## Websites and email
 - Privacy page: https://totalcamfinder.pages.dev (Cloudflare Pages project "totalcamfinder", from `site/`).
 - The old Cloudflare Pages project "camscout" can be deleted, but only with Grigore's OK.
-- App email: totalcamfinderapp@gmail.com. Grigore isn't sure he can create it. If he can't, the fallback is contact@songperformance.app, to be changed in the Play contact details, `site/index.html` (then redeploy) and the app texts.
+- Support email (public): totalcamfinder@totalapps.app (since Dec 20, 2026; one address per app on the totalapps.app domain). Never change the Google sign-in accounts, only this public email.
 - The listing texts are in the Claude Doc "launch kit": https://claude.ai/artifact/NqhqtpxShBn28rKkU2LVeD
 
 ## Microsoft Store: reserved, not submitted

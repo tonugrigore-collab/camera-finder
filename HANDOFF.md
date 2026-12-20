@@ -13,6 +13,7 @@ The app was named Camera Finder, then CamScout (Dec 9), and has been **TotalCamF
 ## What the app does
 Finds IP cameras of every brand on the network and names the maker. Shows and changes their IP (Hikvision, Axis, Dahua, Reolink, ONVIF), runs a DHCP server, and opens the camera in the browser.
 - Login button with saved logins: usernames are shown, passwords stay hidden (Windows DPAPI, Android Keystore AES-GCM). It remembers the last DHCP values.
+- "More apps from us" (Android menu, Windows link) reads the shared list at totalnotes.pages.dev/apps.json; TotalCamFinder is left out of its own list.
 - Projects (.cfproject, the same JSON on Windows and Android). They merge reports, merge cameras with the same MAC, mark an IP change in yellow and the same IP with a different MAC in red. The last project reopens at start.
 - PDF/CSV reports.
 - Android: an off-range dialog tells him to "set the tester's IP". His tester X9-MOVTADHS Pro (Android 7.1) has no root, so the app can't change the tester's IP or run DHCP on it.
@@ -23,7 +24,7 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
   - `android.yml` builds the APK and an unsigned AAB → branch `apk`.
   - `windows.yml` builds the exe, the installer, the MSIX and the WACK test → branch `windows-dist`.
   - `android-shots.yml` takes emulator screenshots → branch `shots`.
-- Android: package `com.totalcamfinder.app`, version 3.0 (versionCode 11), target SDK 36, Play Billing 8.0.0.
+- Android: package `com.totalcamfinder.app`, version 3.0.1 (versionCode 12), target SDK 36, Play Billing 8.0.0.
   - License: 7-day full trial, then the free version with limits until the `full_version` purchase. Debug builds are always full.
 - Windows: `StoreLicense.cs` is built with /define:STORE. A Store trial gives the full app; after it, the paid features are gated by Gate() and a "Buy full version" link. Copies installed outside the Store are always full. `--demo shot.png` makes the Store screenshots.
 - Store identity (`windows/store/identity.json`):

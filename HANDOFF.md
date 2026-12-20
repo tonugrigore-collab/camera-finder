@@ -57,12 +57,9 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
   - Claude fills in: price $39.99 with a 7-day trial, listing text, restricted capability notes (runFullTrust, allowElevation: needed for network adapter/DHCP changes), age rating.
   - Grigore drags in the MSIX and the screenshot, then clicks Submit.
 
-## Google Play: set up, not released
-- Account "Luton Apps", app id 4974739660281973458, "TotalCamFinder: IP Cameras".
-- Already done: listing text, privacy URL, Ads No, sign-in note (no sign-in; everything unlocked 7 days), 18+, Advertising ID No, government/financial/health none, trader status, Data safety (no data collected), category Tools, contact details.
-- **Grigore's steps:**
-  1. The email decision (above).
-  2. Drag in the icon, the feature graphic and 3 phone screenshots, then Save.
-  3. Upload TotalCamFinder-3.0.aab under Internal testing → Create new release.
-  4. Fill in the content rating questionnaire (IARC terms).
-- **Claude's steps after that** (only with his clear go-ahead): set up the release, send it for review.
+## Google Play: in review (sent Dec 20, 2026)
+- Account "Luton Apps", app id 4974739660281973458, "TotalCamFinder: IP Cameras", package com.totalcamfinder.app.
+- Production release 12 (3.0.1) sent for review on Dec 20, all 176 countries, managed publishing OFF (goes live automatically once approved).
+- Store listing, 5 phone screenshots (9:16), icon, feature graphic, content rating (Everyone / PEGI 3), data safety, contact totalcamfinder@totalapps.app: all done.
+- In-app product `full_version` ("TotalCamFinder full version", purchase option `buy`) active at US$14.99 (CA$21.99).
+- An internal testing draft (3.0.1) exists but has no testers.

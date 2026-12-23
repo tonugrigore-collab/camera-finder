@@ -48,14 +48,10 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
 - Support email (public): totalcamfinder@totalapps.app (since Dec 20, 2026; one address per app on the totalapps.app domain). Never change the Google sign-in accounts, only this public email.
 - The listing texts are in the Claude Doc "launch kit": https://claude.ai/artifact/NqhqtpxShBn28rKkU2LVeD
 
-## Microsoft Store: reserved, not submitted
-- Partner Center: TotalCamFinder, Store ID **9PDQLNRW2S83**, reserved Dec 15 (https://apps.microsoft.com/detail/9PDQLNRW2S83).
-- Sign in with admin@lutonsecurity.onmicrosoft.com (Entra tenant 5d1a157b-9b20-4d4e-9997-f5185ce94318, made Dec 10).
-  - Microsoft support (Paramjit Singh) fixed the reservation error.
-- The package is TotalCamFinder-3.0.0.0.msix (x64). WACK gives WARNING only. It's on branch `windows-dist`.
-- **Still to do:**
-  - Claude fills in: price $39.99 with a 7-day trial, listing text, restricted capability notes (runFullTrust, allowElevation: needed for network adapter/DHCP changes), age rating.
-  - Grigore drags in the MSIX and the screenshot, then clicks Submit.
+## Microsoft Store: submission 1 filled in (Dec 22, 2026), waiting on Grigore
+- Partner Center: TotalCamFinder, Store ID 9PDQLNRW2S83, sign in as admin@lutonsecurity.onmicrosoft.com.
+- Done by Claude: price US$39.99 + 7-day time-limited trial, all markets; Properties (Utilities + tools, privacy URL, support totalcamfinder@totalapps.app / totalcamfinder.pages.dev); package TotalCamFinder-3.0.1.0.msix validated (Desktop); English listing (description, 8 features, short description, Windows screenshot); runFullTrust/allowElevation justifications.
+- Left for Grigore: Age ratings (IARC questionnaire, his terms), then "Submit for certification".
 
 ## Google Play: LIVE (approved and published Dec 20, 2026)
 - Store page: https://play.google.com/store/apps/details?id=com.totalcamfinder.app

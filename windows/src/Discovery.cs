@@ -382,7 +382,9 @@ namespace CamFinder
             d.Ip = Tag(xml, "IPv4Address");
             if (string.IsNullOrEmpty(d.Ip)) d.Ip = from.Address.ToString();
             d.Mac = NormMac(Tag(xml, "MAC"));
-            d.Model = First(Tag(xml, "DeviceType"), Tag(xml, "DeviceDescription"));
+            // DeviceDescription is the model (e.g. DS-2CD2143G2-I); DeviceType is often only a number code.
+            string dt = Tag(xml, "DeviceType"); long num;
+            d.Model = First(Tag(xml, "DeviceDescription"), long.TryParse(dt, out num) ? "" : dt);
             d.Serial = First(Tag(xml, "SerialNO"), Tag(xml, "DeviceSN"));
             d.Mask = Tag(xml, "IPv4SubnetMask");
             d.Gateway = Tag(xml, "IPv4Gateway");

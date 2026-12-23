@@ -263,7 +263,8 @@ object Discovery {
         val d = Device(); d.source = "SADP"
         d.ip = tag(xml, "IPv4Address").ifEmpty { fromIp }
         d.mac = normMac(tag(xml, "MAC"))
-        d.model = first(tag(xml, "DeviceType"), tag(xml, "DeviceDescription"))
+        // DeviceDescription is the model (e.g. DS-2CD2143G2-I); DeviceType is often just a number code (e.g. 61146).
+        d.model = first(tag(xml, "DeviceDescription"), tag(xml, "DeviceType").takeIf { t -> t.isNotEmpty() && !t.all { it.isDigit() } } ?: "")
         d.serial = first(tag(xml, "SerialNO"), tag(xml, "DeviceSN"))
         d.mask = tag(xml, "IPv4SubnetMask"); d.gateway = tag(xml, "IPv4Gateway")
         tag(xml, "HttpPort").toIntOrNull()?.let { if (it > 0) d.httpPort = it }

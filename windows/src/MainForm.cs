@@ -16,7 +16,7 @@ namespace CamFinder
         private TextBox _pass, _port;
         private ComboBox _user;          // saved logins (user names only — passwords stay hidden)
         private Label _loginState;
-        public const string Version = "v3.0.1 (2026-12-20)";   // bump each build so you can tell versions apart
+        public const string Version = "v3.0.2 (2026-12-23)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -535,7 +535,30 @@ namespace CamFinder
                          ((port == 80 || port == 443) ? "" : ":" + port) + "/";
             string err;
             if (!EnsureReach(d, out err)) { MessageBox.Show(this, err, "TotalCamFinder", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            Launch(url);
+            // Open on the port that actually answers: the reported/typed port first, then 80, 443, 8080, 8443.
+            var tries = new List<int> { port };
+            foreach (int q in new[] { 80, 443, 8080, 8443 }) if (!tries.Contains(q)) tries.Add(q);
+            string ip = d.Ip;
+            Log("Opening " + ip + "...");
+            new Thread(() =>
+            {
+                int ok = -1;
+                foreach (int q in tries)
+                {
+                    try { using (var c = new System.Net.Sockets.TcpClient()) { if (c.ConnectAsync(ip, q).Wait(1200) && c.Connected) { ok = q; break; } } }
+                    catch { }
+                }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (ok < 0) { Log(ip + " didn't answer on web ports " + string.Join(", ", tries) + "; opening port " + port + " anyway."); Launch(url); return; }
+                        if (ok != d.HttpPort) { d.HttpPort = ok; RenderRow(d); }
+                        Launch((ok == 443 ? "https://" : "http://") + ip + ((ok == 80 || ok == 443) ? "" : ":" + ok) + "/");
+                    }));
+                }
+                catch { }
+            }) { IsBackground = true }.Start();
         }
 
         // Make an off-subnet camera reachable by borrowing a temporary IP on the selected adapter. The temp IP

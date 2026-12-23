@@ -307,10 +307,33 @@ class MainActivity : AppCompatActivity() {
         startActivity(i)
     }
 
+    private fun webUrl(ip: String, port: Int) =
+        (if (port == 443) "https://" else "http://") + ip + (if (port == 80 || port == 443) "" else ":$port") + "/"
+
+    /** Opens the camera's web page on the port that actually answers: the reported web port first, then 80, 443, 8080, 8443. */
+    private fun openWhereItAnswers(d: Device) {
+        setStatus("Opening ${d.ip}…")
+        Thread {
+            val first = if (d.httpPort > 0) d.httpPort else 80
+            val tries = linkedSetOf(first, 80, 443, 8080, 8443)
+            val ok = if (demo) first else tries.firstOrNull { port ->
+                try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(d.ip, port), 1200); true } } catch (_: Exception) { false }
+            }
+            runOnUiThread {
+                if (ok != null) {
+                    if (ok != d.httpPort) { d.httpPort = ok; adapter.notifyDataSetChanged() }
+                    setStatus("${d.ip} web page on port $ok"); launch(webUrl(d.ip, ok))
+                } else {
+                    toast("${d.ip} didn't answer on web ports ${tries.joinToString(", ")}. Opening port $first anyway.")
+                    launch(webUrl(d.ip, first))
+                }
+            }
+        }.start()
+    }
+
     private fun openInBrowser(d: Device) {
-        val url = (if (d.httpPort == 443) "https://" else "http://") + d.ip +
-                (if (d.httpPort == 80 || d.httpPort == 443) "" else ":${d.httpPort}") + "/"
-        if (isReachable(d)) { launch(url); return }
+        val url = webUrl(d.ip, if (d.httpPort > 0) d.httpPort else 80)
+        if (isReachable(d)) { openWhereItAnswers(d); return }
         val sel = selectedNic() ?: run { toast("Pick the adapter on the camera switch first."); return }
         val prefix = if (d.mask.isNotEmpty()) NetUtil.prefixFromMask(d.mask) else 24
         val temp = pickTemp(d.ip, prefix)
@@ -886,7 +909,7 @@ class MainActivity : AppCompatActivity() {
             val bits = listOfNotNull(d.vendor.ifEmpty { null }, d.model.ifEmpty { null },
                 if (d.heads > 1) "${d.heads} heads" else null,
                 if (d.serial.isNotEmpty()) "S/N ${d.serial}" else null,
-                d.mac.ifEmpty { null }, d.source.ifEmpty { null },
+                d.mac.ifEmpty { null }, "Web ${if (d.httpPort > 0) d.httpPort else 80}", d.source.ifEmpty { null },
                 if (d.authFailedCreds.isNotEmpty() && d.authFailedCreds == d.detailsCreds) "wrong password" else null)
             t2.text = bits.joinToString("  ·  ")
             val reachable = isReachable(d)

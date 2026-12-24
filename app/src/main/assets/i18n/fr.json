@@ -68,7 +68,7 @@
 "Change IP — {0}": "Changer l'IP — {0}",
 "Change IP…": "Changer l'IP…",
 "Check": "Vérifier",
-"Check IP free…": "Vérifier si l'IP est libre…",
+"Check IP free…": "IP libre ?…",
 "Clone IP — make this PC use an IP the camera's IP-filter allows:": "Cloner l'IP — le PC utilise une IP autorisée par le filtre IP de la caméra :",
 "Clone MAC / IP —": "Cloner MAC / IP —",
 "Clone MAC — match a camera/NVR MAC to pass switch port-security:": "Cloner le MAC — reprendre le MAC d'une caméra/NVR pour passer le port-security du switch :",

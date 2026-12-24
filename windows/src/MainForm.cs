@@ -111,15 +111,15 @@ namespace CamFinder
             // must have the lowest z-order (be added first) to avoid overlapping the top bar.
 
             var lblNic = new Label { Text = L.T("Network adapter (the one on the camera switch):"), AutoSize = true, Location = new Point(10, 6) };
-            _nic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(10, 24), Width = 360 };
+            _nic = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(10, 24), Width = 330 };
             top.Controls.Add(lblNic); top.Controls.Add(_nic);
 
-            var lblU = new Label { Text = L.T("User"), AutoSize = true, Location = new Point(390, 6) };
-            _user = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(390, 24), Width = 110 };
-            var lblP = new Label { Text = L.T("Password"), AutoSize = true, Location = new Point(506, 6) };
-            _pass = new TextBox { UseSystemPasswordChar = true, Location = new Point(506, 24), Width = 110 };
-            var btnLogin = new Button { Text = L.T("Login"), Location = new Point(620, 22), Width = 60, Height = 27 };
-            _loginState = new Label { AutoSize = true, Location = new Point(390, 51), ForeColor = Color.DimGray, Text = L.T("Not logged in") };
+            var lblU = new Label { Text = L.T("User"), AutoSize = true, Location = new Point(360, 6) };
+            _user = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Location = new Point(360, 24), Width = 110 };
+            var lblP = new Label { Text = L.T("Password"), AutoSize = true, Location = new Point(476, 6) };
+            _pass = new TextBox { UseSystemPasswordChar = true, Location = new Point(476, 24), Width = 110 };
+            var btnLogin = new Button { Text = L.T("Login"), Location = new Point(590, 22), Width = 82, Height = 27 };
+            _loginState = new Label { AutoSize = true, Location = new Point(360, 51), ForeColor = Color.DimGray, Text = L.T("Not logged in") };
             top.Controls.Add(lblU); top.Controls.Add(_user); top.Controls.Add(lblP); top.Controls.Add(_pass);
             top.Controls.Add(btnLogin); top.Controls.Add(_loginState);
             btnLogin.Click += (s, e) => Login();
@@ -153,7 +153,7 @@ namespace CamFinder
             if (Settings.Current.Last != null) { SetPass(Settings.Current.Last.Password); ShowLoggedIn(Settings.Current.Last.User, false); }
             else _user.Text = "admin";
 
-            _arp = new CheckBox { Text = L.T("Deep ARP sweep"), Checked = true, AutoSize = true, Location = new Point(690, 26) };
+            _arp = new CheckBox { Text = L.T("Deep ARP sweep"), Checked = true, AutoSize = true, Location = new Point(680, 26) };
             top.Controls.Add(_arp);
 
             _find = new Button { Text = L.T("🔍  Find Cameras"), Location = new Point(830, 18), Width = 130, Height = 34 };
@@ -200,7 +200,7 @@ namespace CamFinder
 
             // Bottom row, left to right (fits the window; nothing overlaps)
             int bx = 10;
-            Func<string, int, Button> B = (t, w) => { var b = MakeBtn(bottom, t, bx, 8, w); bx += w + 6; return b; };
+            Func<string, int, Button> B = (t, w) => { var b = MakeBtn(bottom, t, bx, 8, w); bx += b.Width + 6; return b; };
             _open = B(L.T("Open in Browser"), 130); _open.Click += (s, e) => OpenInBrowser();
             _changeIp = B(L.T("Change IP…"), 110); _changeIp.Click += (s, e) => { if (Gate()) ChangeIp(); };
             _reset = B(L.T("Factory Reset…"), 120); _reset.Click += (s, e) => { if (Gate()) FactoryReset(); };
@@ -267,6 +267,7 @@ namespace CamFinder
         private Button MakeBtn(Control parent, string text, int x, int y, int w)
         {
             var b = new Button { Text = text, Location = new Point(x, y), Width = w, Height = 30 };
+            b.Width = Math.Max(w, TextRenderer.MeasureText(text, b.Font).Width + 18);   // longer languages
             parent.Controls.Add(b);
             return b;
         }

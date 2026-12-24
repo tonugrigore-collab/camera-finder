@@ -118,8 +118,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "upx -d failed" }
           Copy-Item windows\store\Assets\* "$st\Assets\"
           Copy-Item windows\vendor\FFMPEG-NOTICE.txt "$st\licenses\"
-          Invoke-WebRequest https://www.gnu.org/licenses/lgpl-3.0.txt -OutFile "$st\licenses\LGPL-3.0.txt"
-          Invoke-WebRequest https://www.gnu.org/licenses/gpl-3.0.txt  -OutFile "$st\licenses\GPL-3.0.txt"
+          Copy-Item windows\vendor\licenses\LGPL-3.0.txt "$st\licenses\LGPL-3.0.txt"   # kept in the repo: gnu.org downloads time out
+          Copy-Item windows\vendor\licenses\GPL-3.0.txt "$st\licenses\GPL-3.0.txt"
           $id = Get-Content windows\store\identity.json -Raw | ConvertFrom-Json
           $m = Get-Content windows\store\AppxManifest.template.xml -Raw
           $m = $m.Replace('__NAME__', $id.Name).Replace('__PUBLISHER__', $id.Publisher).Replace('__PUBDISPLAY__', $id.PublisherDisplayName).Replace('__VERSION__', $env:MSIXVER)

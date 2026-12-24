@@ -63,7 +63,7 @@ PY
 [ -s /tmp/f ] && adb shell input tap $(cat /tmp/f); sleep 1
 adb shell input text Warehouse; log "typed name"; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 1
 tap "Create" j; sleep 3; shot s6-project
-tap "Add current scan" k; sleep 4; shot s7-project-added
+tap "Add current scan" k; sleep 7; shot s7-project-added
 tap "Close" l; sleep 2
 tap "Export" m; sleep 4; shot s8-export
 tap "Export" n; sleep 8; shot s9-report

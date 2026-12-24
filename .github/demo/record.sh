@@ -27,7 +27,7 @@ shot(){ adb exec-out screencap -p > out/$1.png; }
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell settings put system user_rotation 0
 adb shell settings put system show_touches 1
-adb shell am force-stop com.totalcamfinder.app; adb shell am start -W -n com.totalcamfinder.app/com.lutonsec.camfinder.MainActivity --ez demo true --es lang $LG
+adb shell pm clear com.totalcamfinder.app; adb shell am start -W -n com.totalcamfinder.app/com.lutonsec.camfinder.MainActivity --ez demo true --es lang $LG
 sleep 5
 adb shell screenrecord --bit-rate 8000000 --time-limit 175 /sdcard/demo.mp4 &
 T0=$(date +%s.%N); sleep 1; log start

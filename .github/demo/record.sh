@@ -6,7 +6,8 @@ mkdir -p out
 T0=0
 log(){ echo "$(awk -v a=$(date +%s.%N) -v b=$T0 'BEGIN{printf "%.2f", a-b}') $1" >> out/steps.txt; }
 dump(){ adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > out/ui-$1.xml; }
-tap(){ # tap the first element whose text equals $1 (translated), else contains it
+tap(){ # tap the first element whose text equals $1 (translated), else contains it; one retry
+ for try in 1 2; do
   dump "$2"
   xy=$(python3 - "$1" out/ui-$2.xml "$LG" <<'PY'
 import sys,re,json,xml.etree.ElementTree as ET
@@ -21,6 +22,8 @@ if hit:
   print((a+c)//2,(b+d)//2)
 PY
 )
+  [ -n "$xy" ] && break; sleep 2
+ done
   if [ -n "$xy" ]; then adb shell input tap $xy; log "tap $1"; else log "MISSING $1"; fi
 }
 shot(){ adb exec-out screencap -p > out/$1.png; }

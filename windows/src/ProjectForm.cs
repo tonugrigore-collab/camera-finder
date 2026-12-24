@@ -47,7 +47,7 @@ namespace CamFinder
             MinimumSize = new Size(900, 500);
             Font = new Font("Segoe UI", 9f);
 
-            var projLbl = new Label { Text = "Project:", Location = new Point(14, 16), AutoSize = true };
+            var projLbl = new Label { Text = L.T("Project:"), Location = new Point(14, 16), AutoSize = true };
             _name.Location = new Point(70, 14); _name.AutoSize = true;
             _name.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
             _new = new Button { Text = L.T("New project…"), Location = new Point(760, 10), Size = new Size(110, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -195,7 +195,7 @@ namespace CamFinder
                 {
                     SetBusy(false);
                     AddPart(label, devs, pics);
-                    Status(label + " added: " + devs.Count + L.T(" device(s), pictures from ") + pics.Count + " of " + cams.Count + " camera(s).");
+                    Status(L.T("{0} added: {1} device(s), pictures from {2} of {3} camera(s).", label, devs.Count, pics.Count, cams.Count));
                 });
             }) { IsBackground = true, Name = "project-add" }.Start();
         }

@@ -578,7 +578,7 @@ class MainActivity : AppCompatActivity() {
                 progress.visibility = View.GONE
                 adapter.notifyDataSetChanged()
                 if (file == null) { setStatus(L.t("Could not write the report.")); return@runOnUiThread }
-                setStatus(if (snap) "Report ready — pictures from ${snaps.size} of ${cams.size} cameras." else "Report ready.")
+                setStatus(if (snap) L.t("Report ready — pictures from {0} of {1} cameras.", snaps.size, cams.size) else L.t("Report ready."))
                 reportReady(file, fmt)
             }
         }.start()

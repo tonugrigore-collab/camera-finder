@@ -71,7 +71,7 @@ namespace CamFinder
                 MessageBox.Show(owner, L.T("Couldn't load the list. Check the internet and try again."), L.T("More apps from us"));
                 return;
             }
-            using (var f = new Form { Text = "More apps from us", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            using (var f = new Form { Text = L.T("More apps from us"), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
                                       StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(460, 40 + apps.Count * 58), ShowInTaskbar = false })
             {
                 int y = 12;

@@ -87,7 +87,7 @@ namespace CamFinder
             _selNone.Click += (s, e) => SetAllDevs(false);
 
             // ---- Format ----
-            var fmtLbl = new Label { Text = "Format:", Location = new Point(14, 348), AutoSize = true };
+            var fmtLbl = new Label { Text = L.T("Format:"), Location = new Point(14, 348), AutoSize = true };
             _fmt.Location = new Point(70, 344); _fmt.Width = 190; _fmt.DropDownStyle = ComboBoxStyle.DropDownList;
             _fmt.Items.Add(L.T("PDF report"));
             _fmt.Items.Add(L.T("CSV (opens in Excel)"));

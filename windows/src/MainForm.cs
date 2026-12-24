@@ -508,10 +508,10 @@ namespace CamFinder
             it.SubItems[9].Text = d.HttpPort.ToString();
             it.SubItems[10].Text = d.Source;
             string creds = UserName() + "\n" + _pass.Text;
-            it.SubItems[11].Text = reachable ? "ready" : "off-subnet";
+            it.SubItems[11].Text = reachable ? L.T("ready") : L.T("off-subnet");
             if (!string.IsNullOrEmpty(d.AuthFailedCreds) && d.AuthFailedCreds == creds) it.SubItems[11].Text = L.T("wrong password");
             it.BackColor = reachable ? Color.White : Color.FromArgb(255, 249, 214);
-            if (!d.Activated) { it.SubItems[11].Text = "INACTIVE"; it.BackColor = Color.FromArgb(255, 224, 224); }
+            if (!d.Activated) { it.SubItems[11].Text = L.T("INACTIVE"); it.BackColor = Color.FromArgb(255, 224, 224); }
         }
 
         private bool IsReachable(Device d)
@@ -882,7 +882,7 @@ namespace CamFinder
                     Log(title + ": " + (r.Ok ? L.T("OK — ") : L.T("FAILED — ")) + r.Message);
                     Ui(() => MessageBox.Show(this, r.Message, title + (r.Ok ? L.T(" — done") : L.T(" — failed")),
                                              MessageBoxButtons.OK, r.Ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning));
-                    SetStatus(title + ": " + (r.Ok ? "done" : "failed"));
+                    SetStatus(title + ": " + (r.Ok ? L.T("done") : L.T("failed")));
                 }
                 catch (Exception ex) { Log(title + " error: " + ex.Message); }
                 finally { if (temp != null) { temp.Dispose(); Log(L.T("Temp IP removed.")); } }
@@ -1203,8 +1203,8 @@ namespace CamFinder
             Width = 500; Height = 400; FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent; MaximizeBox = false; MinimizeBox = false; Font = new Font("Segoe UI", 9f);
 
-            Controls.Add(new Label { Text = "Adapter:  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
-            Controls.Add(new Label { Text = "Current:  " + nic.Mac + "    •    " + nic.Ip, AutoSize = true, Location = new Point(14, 34), ForeColor = Color.DimGray });
+            Controls.Add(new Label { Text = L.T("Adapter:") + "  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
+            Controls.Add(new Label { Text = L.T("Current:") + "  " + nic.Mac + "    •    " + nic.Ip, AutoSize = true, Location = new Point(14, 34), ForeColor = Color.DimGray });
 
             // ---- MAC: pass switch port-security ----
             Controls.Add(new Label { Text = L.T("Clone MAC — match a camera/NVR MAC to pass switch port-security:"), AutoSize = true, Location = new Point(14, 62) });
@@ -1285,7 +1285,7 @@ namespace CamFinder
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(544, 436);
 
-            Controls.Add(new Label { Text = "Adapter:  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
+            Controls.Add(new Label { Text = L.T("Adapter:") + "  " + nic.Name, AutoSize = true, Location = new Point(14, 12) });
             Controls.Add(new Label
             {
                 Text = L.T("⚠  Use ONLY on an isolated camera switch. Do NOT run this on a\r\nlive network that already has a router / DHCP — two servers clash."),

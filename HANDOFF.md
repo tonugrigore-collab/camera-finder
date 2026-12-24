@@ -60,3 +60,10 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
 - Store listing, 5 phone screenshots (9:16), icon, feature graphic, content rating (Everyone / PEGI 3), data safety, contact totalcamfinder@totalapps.app: all done.
 - In-app product `full_version` ("TotalCamFinder full version", purchase option `buy`) active at US$14.99 (CA$21.99).
 - An internal testing draft (3.0.1) exists but has no testers.
+
+## Update Dec 24, 2026 — 3.1.0 built (not in stores)
+- 3.1.0 (Android build 14, Windows 3.1.0.0): app in EN/RO/RU/FR/ES. Language files: app/src/main/assets/i18n/*.json (also embedded in the Windows exe). Includes the 3.0.2 .222 browser-port fix.
+- Files on Grigore's PC (Documents\My Apps\Camera Finder): TotalCamFinder-3.1.0.aab (signed), -3.1.0-tester.apk, -3.1.0-Setup.exe, -3.1.0.0.msix.
+- Demo videos in Website\: TotalCamFinder-demo.mp4 (EN, Windows scene moved to the end) and totalcamfinder-{ro,ru,fr,es}.mp4 + .srt; captions in TotalCamFinder-demo-captions.md. Status.md there is kept current.
+- Recording: branch demo-i18n (.github/demo/record.sh), output branch demo-out-i18n. Windows build now also runs when i18n files change.
+- Microsoft: 3.0.1.0 still "In certification" (Dec 24, 00:55). Waiting on Grigore to test 3.1.0 and say whether to send it to the stores.

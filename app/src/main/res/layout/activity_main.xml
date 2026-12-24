@@ -86,19 +86,18 @@
 
         <CheckBox
             android:id="@+id/arpCheck"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:checked="true"
             android:text="Deep sweep" />
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
 
         <Button
             android:id="@+id/projectButton"
             android:layout_width="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
             android:text="Project" />
@@ -106,6 +105,9 @@
         <Button
             android:id="@+id/exportButton"
             android:layout_width="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp"
             android:text="Export" />
@@ -113,6 +115,9 @@
         <Button
             android:id="@+id/findButton"
             android:layout_width="wrap_content"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:layout_height="wrap_content"
             android:text="Find" />
     </LinearLayout>

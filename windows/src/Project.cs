@@ -132,7 +132,7 @@ namespace CamFinder
         public override string ToString()
         {
             int n = Devices == null ? 0 : Devices.Count;
-            return Label + "   —   " + n + " device" + (n == 1 ? "" : "s") + "   ·   " + Added;
+            return Label + "   —   " + L.T("{0} device(s)", n) + "   ·   " + Added;
         }
     }
 

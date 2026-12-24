@@ -106,7 +106,7 @@ class Project(val file: File) {
 
 class ProjectPart(val label: String, val added: String) {
     val devices = ArrayList<ProjectDevice>()
-    override fun toString() = "$label  —  ${devices.size} device${if (devices.size == 1) "" else "s"}  ·  $added"
+    override fun toString() = "$label  —  " + L.t("{0} device(s)", devices.size) + "  ·  $added"
 }
 
 /** A device as saved in a part (a copy — independent of the live list). Same field names as the Windows file. */

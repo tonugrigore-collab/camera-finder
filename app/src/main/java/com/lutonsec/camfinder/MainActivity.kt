@@ -714,8 +714,8 @@ class MainActivity : AppCompatActivity() {
         val conflicts = merged.count { it.conflict }; val moved = merged.count { it.ipChanged }
         box.addView(TextView(this).apply {
             text = L.t("{0} device(s) in {1} part(s)", merged.size, pr.parts.size) +
-                (if (conflicts > 0) "  ·  $conflicts with an IP conflict (red)" else "") +
-                (if (moved > 0) "  ·  $moved changed IP (yellow)" else "")
+                (if (conflicts > 0) "  ·  " + L.t("{0} with an IP conflict (red)", conflicts) else "") +
+                (if (moved > 0) "  ·  " + L.t("{0} changed IP (yellow)", moved) else "")
         })
         box.addView(header(L.t("Parts  (tap one to remove it)")))
         if (pr.parts.isEmpty()) box.addView(TextView(this).apply { text = L.t("No parts yet — run Find, then tap Add current scan.") })

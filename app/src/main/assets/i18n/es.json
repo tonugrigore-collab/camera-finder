@@ -116,7 +116,7 @@
 "DHCP; falls back to 192.168.5.190": "DHCP; si no, 192.168.5.190",
 "Dahua (and OEM: Amcrest, Lorex, Honeywell 30/35)": "Dahua (y OEM: Amcrest, Lorex, Honeywell 30/35)",
 "Deep ARP sweep": "Barrido ARP completo",
-"Deep sweep": "Barrido completo",
+"Deep sweep": "Profundo",
 "Default login is admin with a blank password.": "El usuario por defecto es admin con la contraseña vacía.",
 "Devices": "Dispositivos",
 "Devices to include:": "Dispositivos que incluir:",

@@ -196,17 +196,17 @@ namespace CamFinder
         public LiveForm(Device d, LocalNic nic, string user, string pass)
         {
             _dev = d; _nic = nic; _user = user; _pass = pass;
-            Text = "Live  —  " + d.Ip + (string.IsNullOrEmpty(d.Brand) ? "" : "   (" + d.Brand + ")");
+            Text = L.T("Live  —  ") + d.Ip + (string.IsNullOrEmpty(d.Brand) ? "" : "   (" + d.Brand + ")");
             Width = 900; Height = 620; StartPosition = FormStartPosition.CenterScreen; BackColor = Color.Black; TopMost = true;
             Font = new Font("Segoe UI", 9f);
 
             _bar = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = SystemColors.Control };
-            _pause = new Button { Text = "Pause", Location = new Point(8, 5), Width = 84, Height = 26 };
-            _save = new Button { Text = "Save JPG", Location = new Point(100, 5), Width = 92, Height = 26 };
-            _full = new Button { Text = "Fullscreen", Location = new Point(200, 5), Width = 92, Height = 26 };
-            _stream = new Button { Text = "Sub stream", Location = new Point(298, 5), Width = 110, Height = 26 };
-            _status = new Label { Text = "Connecting…", AutoSize = true, Location = new Point(418, 10), ForeColor = Color.DimGray };
-            _pause.Click += (s, e) => { _paused = !_paused; _pause.Text = _paused ? "Resume" : "Pause"; };
+            _pause = new Button { Text = L.T("Pause"), Location = new Point(8, 5), Width = 84, Height = 26 };
+            _save = new Button { Text = L.T("Save JPG"), Location = new Point(100, 5), Width = 92, Height = 26 };
+            _full = new Button { Text = L.T("Fullscreen"), Location = new Point(200, 5), Width = 92, Height = 26 };
+            _stream = new Button { Text = L.T("Sub stream"), Location = new Point(298, 5), Width = 110, Height = 26 };
+            _status = new Label { Text = L.T("Connecting…"), AutoSize = true, Location = new Point(418, 10), ForeColor = Color.DimGray };
+            _pause.Click += (s, e) => { _paused = !_paused; _pause.Text = _paused ? L.T("Resume") : L.T("Pause"); };
             _save.Click += (s, e) => SaveFrame();
             _full.Click += (s, e) => ToggleFull();
             _stream.Click += (s, e) => ToggleStream();
@@ -263,11 +263,11 @@ namespace CamFinder
                     }
                     if (_temp == null || !_temp.Ok)
                     {
-                        Status("Camera is on another subnet and a temporary IP couldn't be added" + (why.Length > 0 ? " (" + why + ")" : "") +
-                               ". Allow the admin prompt, or put your PC in the camera's range.");
+                        Status(L.T("Camera is on another subnet and a temporary IP couldn't be added") + (why.Length > 0 ? " (" + why + ")" : "") +
+                               L.T(". Allow the admin prompt, or put your PC in the camera's range."));
                         return;
                     }
-                    Status("Camera is on another subnet — added temporary IP " + _temp.Address + " to reach it. Connecting…");
+                    Status(L.T("Camera is on another subnet — added temporary IP ") + _temp.Address + L.T(" to reach it. Connecting…"));
                     Thread.Sleep(250);   // let the new IP settle before the first request
                 }
             }
@@ -284,7 +284,7 @@ namespace CamFinder
                     foreach (var rtsp in Ff.RtspUrls(_dev, _user, _pass, _useSub))
                     {
                         if (!_run || _switch) break;
-                        Status("Connecting (" + (_useSub ? "sub" : "main") + " stream)…");
+                        Status(L.T("Connecting (") + (_useSub ? "sub" : "main") + " stream)…");
                         if (StreamFfmpeg(ff, rtsp)) { played = true; break; }   // streamed until it dropped / switched / closed
                         if (!_run) return;
                     }
@@ -295,7 +295,7 @@ namespace CamFinder
 
                 if (!RunHttpFallback())                        // ffmpeg absent, or no RTSP URL played
                 {
-                    Status("No live stream found. Check the password, or turn on ONVIF / HTTP video on the camera.");
+                    Status(L.T("No live stream found. Check the password, or turn on ONVIF / HTTP video on the camera."));
                     return;
                 }
                 if (_switch) continue;
@@ -502,8 +502,8 @@ namespace CamFinder
         private void ToggleStream()
         {
             _useSub = !_useSub;
-            _stream.Text = _useSub ? "Sub stream" : "Main stream";
-            Status(_useSub ? "Switching to sub stream (smooth)…" : "Switching to main stream (sharper, heavier)…");
+            _stream.Text = _useSub ? L.T("Sub stream") : L.T("Main stream");
+            Status(_useSub ? L.T("Switching to sub stream (smooth)…") : L.T("Switching to main stream (sharper, heavier)…"));
             _switch = true;                                   // the Work loop re-picks for the new choice
             try { if (_proc != null && !_proc.HasExited) _proc.Kill(); } catch { }   // unblock ffmpeg read now
             try { if (_req != null) _req.Abort(); } catch { }                         // unblock an HTTP read now

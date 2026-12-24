@@ -56,7 +56,7 @@ namespace CamFinder
             _user = user ?? ""; _pass = pass ?? ""; _ensureReach = ensureReach; _runDetails = runDetails;
             _project = project;
 
-            Text = project != null ? "Export project report" : "Export report";
+            Text = project != null ? L.T("Export project report") : L.T("Export report");
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = false; MaximizeBox = false;
@@ -64,13 +64,13 @@ namespace CamFinder
             Font = new Font("Segoe UI", 9f);
 
             // ---- Columns picker ----
-            var colLbl = new Label { Text = "Columns to include:", Location = new Point(14, 12), AutoSize = true };
+            var colLbl = new Label { Text = L.T("Columns to include:"), Location = new Point(14, 12), AutoSize = true };
             _cols.Location = new Point(14, 34); _cols.Size = new Size(250, 300); _cols.CheckOnClick = true;
             _cols.IntegralHeight = false;
-            for (int i = 0; i < ColNames.Length; i++) _cols.Items.Add(ColNames[i], _colChecked[i]);
+            for (int i = 0; i < ColNames.Length; i++) _cols.Items.Add(L.T(ColNames[i]), _colChecked[i]);
 
             // ---- Devices picker ----
-            var devLbl = new Label { Text = "Devices to include:", Location = new Point(286, 12), AutoSize = true };
+            var devLbl = new Label { Text = L.T("Devices to include:"), Location = new Point(286, 12), AutoSize = true };
             _devs.Location = new Point(286, 34); _devs.Size = new Size(340, 300); _devs.CheckOnClick = true;
             _devs.IntegralHeight = false;
             var preKeys = new HashSet<string>((preselected ?? new List<Device>()).Select(d => d.Key));
@@ -81,17 +81,17 @@ namespace CamFinder
                 _devs.Items.Add(new DevItem(d, label), anyPre ? preKeys.Contains(d.Key) : true);
             }
 
-            _selAll = new Button { Text = "All", Location = new Point(286, 340), Width = 70, Height = 26 };
-            _selNone = new Button { Text = "None", Location = new Point(362, 340), Width = 70, Height = 26 };
+            _selAll = new Button { Text = L.T("All"), Location = new Point(286, 340), Width = 70, Height = 26 };
+            _selNone = new Button { Text = L.T("None"), Location = new Point(362, 340), Width = 70, Height = 26 };
             _selAll.Click += (s, e) => SetAllDevs(true);
             _selNone.Click += (s, e) => SetAllDevs(false);
 
             // ---- Format ----
             var fmtLbl = new Label { Text = "Format:", Location = new Point(14, 348), AutoSize = true };
             _fmt.Location = new Point(70, 344); _fmt.Width = 190; _fmt.DropDownStyle = ComboBoxStyle.DropDownList;
-            _fmt.Items.Add("PDF report");
-            _fmt.Items.Add("CSV (opens in Excel)");
-            _fmt.Items.Add("HTML page (web browser)");
+            _fmt.Items.Add(L.T("PDF report"));
+            _fmt.Items.Add(L.T("CSV (opens in Excel)"));
+            _fmt.Items.Add(L.T("HTML page (web browser)"));
             _fmt.SelectedIndex = _lastFormat;
 
             _status.Location = new Point(14, 386); _status.Size = new Size(610, 24);
@@ -101,8 +101,8 @@ namespace CamFinder
             _status.ForeColor = Color.DimGray;
 
             // ---- Buttons ----
-            _export = new Button { Text = "Export…", Location = new Point(428, 420), Width = 100, Height = 32 };
-            _cancel = new Button { Text = "Cancel", Location = new Point(536, 420), Width = 90, Height = 32 };
+            _export = new Button { Text = L.T("Export…"), Location = new Point(428, 420), Width = 100, Height = 32 };
+            _cancel = new Button { Text = L.T("Cancel"), Location = new Point(536, 420), Width = 90, Height = 32 };
             _export.Click += (s, e) => DoExport();
             _cancel.Click += (s, e) => { _abort = true; DialogResult = DialogResult.Cancel; Close(); };
             AcceptButton = _export; CancelButton = _cancel;
@@ -119,7 +119,7 @@ namespace CamFinder
 
             var devs = new List<Device>();
             for (int i = 0; i < _devs.Items.Count; i++) if (_devs.GetItemChecked(i)) devs.Add(((DevItem)_devs.Items[i]).Dev);
-            if (devs.Count == 0) { MessageBox.Show(this, "Pick at least one device.", "Export"); return; }
+            if (devs.Count == 0) { MessageBox.Show(this, L.T("Pick at least one device."), L.T("Export")); return; }
 
             _lastFormat = _fmt.SelectedIndex;
             int fmt = _lastFormat;                                  // 0 PDF, 1 CSV, 2 HTML
@@ -127,13 +127,13 @@ namespace CamFinder
             if (fmt == 1) cols.Remove(SnapCol);                     // a CSV is text only — no pictures
             var noteSrc = _project ?? new ReportData();
             if (cols.Contains("Notes") && !devs.Any(d => !string.IsNullOrEmpty(noteSrc.NoteOf(d)))) cols.Remove("Notes");   // only when there are notes
-            if (cols.Count == 0) { MessageBox.Show(this, "Pick at least one column.", "Export"); return; }
+            if (cols.Count == 0) { MessageBox.Show(this, L.T("Pick at least one column."), L.T("Export")); return; }
 
             string path;
             using (var sfd = new SaveFileDialog())
             {
                 string ext = fmt == 0 ? "pdf" : fmt == 1 ? "csv" : "html";
-                sfd.Filter = fmt == 0 ? "PDF report (*.pdf)|*.pdf" : fmt == 1 ? "CSV (Excel) (*.csv)|*.csv" : "HTML page (*.html)|*.html";
+                sfd.Filter = fmt == 0 ? L.T("PDF report") + " (*.pdf)|*.pdf" : fmt == 1 ? "CSV (Excel) (*.csv)|*.csv" : L.T("HTML page") + " (*.html)|*.html";
                 sfd.FileName = "TotalCamFinder-report-" + DateTime.Now.ToString("yyyyMMdd-HHmm") + "." + ext;
                 if (sfd.ShowDialog(this) != DialogResult.OK) return;
                 path = sfd.FileName;
@@ -152,7 +152,7 @@ namespace CamFinder
 
             SetBusy(true);
             _status.ForeColor = SystemColors.ControlText;
-            _status.Text = lookup ? "Reading model / serial / heads…" : "Grabbing pictures…";
+            _status.Text = lookup ? L.T("Reading model / serial / heads…") : L.T("Grabbing pictures…");
             string user = _user, pass = _pass;
             var snaps = new ConcurrentDictionary<string, List<string>>();
             var work = new Thread(() =>
@@ -163,7 +163,7 @@ namespace CamFinder
                     if (snap && !_abort)
                     {
                         int done = 0;
-                        Ui(() => _status.Text = "Grabbing pictures 0/" + cams.Count + "…");
+                        Ui(() => _status.Text = L.T("Grabbing pictures 0/") + cams.Count + "…");
                         var opts = new ParallelOptions { MaxDegreeOfParallelism = 6 };
                         Parallel.ForEach(cams, opts, d =>
                         {
@@ -172,7 +172,7 @@ namespace CamFinder
                             try { list = GrabThumbs(d, user, pass); } catch { }
                             if (list != null && list.Count > 0) snaps[d.Key] = list;
                             int n = Interlocked.Increment(ref done);
-                            Ui(() => _status.Text = "Grabbing pictures " + n + "/" + cams.Count + "…");
+                            Ui(() => _status.Text = L.T("Grabbing pictures ") + n + "/" + cams.Count + "…");
                         });
                     }
                 }
@@ -180,7 +180,7 @@ namespace CamFinder
                 if (_abort) return;
                 Ui(() =>
                 {
-                    _status.Text = snap ? "Got pictures from " + snaps.Count + " of " + cams.Count + " cameras. Writing report…" : "Writing report…";
+                    _status.Text = snap ? L.T("Got pictures from ") + snaps.Count + " of " + cams.Count + L.T(" cameras. Writing report…") : L.T("Writing report…");
                     Write(path, fmt, cols, devs, new ReportData { SnapOf = d => { List<string> l; return snaps.TryGetValue(d.Key, out l) ? l : null; } });
                 });
             }) { IsBackground = true, Name = "export" };
@@ -200,7 +200,7 @@ namespace CamFinder
             catch (Exception ex)
             {
                 SetBusy(false);
-                MessageBox.Show(this, "Could not write the file:\n" + ex.Message, "Export", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, L.T("Could not write the file:\n") + ex.Message, L.T("Export"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -283,8 +283,8 @@ namespace CamFinder
             try
             {
                 var psi = new ProcessStartInfo(ff,
-                    "-nostdin -loglevel error -rtsp_transport tcp -i \"" + url + "\" -frames:v 1 -an " +
-                    "-vf scale=min(640\\,iw):-2 -f image2 -c:v mjpeg -q:v 5 pipe:1")
+                    L.T("-nostdin -loglevel error -rtsp_transport tcp -i \"") + url + L.T("\" -frames:v 1 -an ") +
+                    L.T("-vf scale=min(640\\,iw):-2 -f image2 -c:v mjpeg -q:v 5 pipe:1"))
                 { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
                 using (var p = Process.Start(psi))
                 {
@@ -342,7 +342,7 @@ namespace CamFinder
         private static string BuildCsv(List<string> cols, List<Device> devs, ReportData data)
         {
             var sb = new StringBuilder();
-            sb.AppendLine(string.Join(",", cols.Select(Csv)));
+            sb.AppendLine(string.Join(",", cols.Select(c => Csv(L.T(c == SnapCol ? "Snapshot" : c)))));
             foreach (var d in devs)
                 sb.AppendLine(string.Join(",", cols.Select(c => Csv(data.Cell(d, c)))));
             return sb.ToString();
@@ -369,10 +369,10 @@ namespace CamFinder
             sb.Append("tr.conflict td{background:#ffd6d6 !important}tr.changed td{background:#fff4cc !important}");
             sb.Append("tr{page-break-inside:avoid}@media print{body{margin:10px}}</style></head><body>");
             sb.Append("<h1>" + Html(data.Title) + "</h1>");
-            sb.Append("<div class=\"sub\">" + Html(DateTime.Now.ToString("yyyy-MM-dd HH:mm")) + " · " + devs.Count + " device" + (devs.Count == 1 ? "" : "s") +
+            sb.Append("<div class=\"sub\">" + Html(DateTime.Now.ToString("yyyy-MM-dd HH:mm")) + " · " + devs.Count + " " + (devs.Count == 1 ? L.T("device") : L.T("devices")) +
                       (string.IsNullOrEmpty(data.Subtitle) ? "" : " · " + Html(data.Subtitle)) + "</div>");
             sb.Append("<table><thead><tr>");
-            foreach (var c in cols) sb.Append("<th>" + Html(c == SnapCol ? "Snapshot" : c) + "</th>");
+            foreach (var c in cols) sb.Append("<th>" + Html(L.T(c == SnapCol ? "Snapshot" : c)) + "</th>");
             sb.Append("</tr></thead><tbody>");
             foreach (var d in devs)
             {
@@ -420,9 +420,9 @@ namespace CamFinder
                 case "Web port": return d.HttpPort.ToString(CultureInfo.InvariantCulture);
                 case "Found by": return d.Source;
                 case "Status":
-                    if (!d.Activated) return "Needs activation";
-                    if (!string.IsNullOrEmpty(d.AuthFailedCreds) && d.AuthFailedCreds == d.DetailsCreds) return "Password rejected";
-                    return "Active";
+                    if (!d.Activated) return L.T("Needs activation");
+                    if (!string.IsNullOrEmpty(d.AuthFailedCreds) && d.AuthFailedCreds == d.DetailsCreds) return L.T("Password rejected");
+                    return L.T("Active");
                 case "Subnet mask": return d.Mask;
                 case "Gateway": return d.Gateway;
             }
@@ -477,7 +477,7 @@ namespace CamFinder
     /// Live export: pictures just grabbed. Project export: what was saved with each part.</summary>
     public class ReportData
     {
-        public string Title = "TotalCamFinder — device report";
+        public string Title = L.T("TotalCamFinder — device report");
         public string Subtitle = "";
         public Func<Device, List<string>> SnapOf = d => null;
         public Func<Device, string> NoteOf = d => "";

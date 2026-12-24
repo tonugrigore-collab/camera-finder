@@ -27,13 +27,13 @@ object MoreApps {
             act.runOnUiThread {
                 if (act.isFinishing) return@runOnUiThread
                 if (apps.isNullOrEmpty()) {
-                    Toast.makeText(act, "Couldn't load the list. Check the internet and try again.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(act, L.t("Couldn't load the list. Check the internet and try again."), Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 val labels = apps.map { if (it.line.isNotEmpty()) "${it.name}\n${it.line}" else it.name }.toTypedArray()
-                AlertDialog.Builder(act).setTitle("More apps from us")
+                AlertDialog.Builder(act).setTitle(L.t("More apps from us"))
                     .setItems(labels) { _, i -> open(act, apps[i]) }
-                    .setNegativeButton("Close", null).show()
+                    .setNegativeButton(L.t("Close"), null).show()
             }
         }.start()
     }
@@ -43,7 +43,7 @@ object MoreApps {
         c.connectTimeout = 8000; c.readTimeout = 8000
         val text = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
         val arr = JSONObject(text).getJSONArray("apps")
-        val lang = Locale.getDefault().language
+        val lang = L.lang
         val out = ArrayList<App>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
@@ -66,6 +66,6 @@ object MoreApps {
         for (u in uris) {
             try { act.startActivity(Intent(Intent.ACTION_VIEW, u)); return } catch (_: ActivityNotFoundException) {}
         }
-        Toast.makeText(act, "No app here can open this link.", Toast.LENGTH_LONG).show()
+        Toast.makeText(act, L.t("No app here can open this link."), Toast.LENGTH_LONG).show()
     }
 }

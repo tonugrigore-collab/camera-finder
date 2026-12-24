@@ -190,7 +190,7 @@ object Onvif {
             val (st, r) = call(d, user, pass, "<tds:GetDeviceInformation/>")
             if (st == 200) {
                 d.model = first(tag(r, "Model"), d.model); d.serial = first(tag(r, "SerialNumber"), d.serial)
-                OpResult.good("${tag(r, "Manufacturer")} ${d.model} (fw ${tag(r, "FirmwareVersion")})")
+                OpResult.good(L.t("{0} {1} (fw {2})", tag(r, "Manufacturer"), d.model, tag(r, "FirmwareVersion")))
             } else OpResult.bad(fault(r, st))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
@@ -205,23 +205,23 @@ object Onvif {
                 "<tt:Manual><tt:Address>${esc(ip)}</tt:Address><tt:PrefixLength>$prefix</tt:PrefixLength></tt:Manual>" +
                 "<tt:DHCP>false</tt:DHCP></tt:IPv4></tds:NetworkInterface></tds:SetNetworkInterfaces>"
             val res = call(d, user, pass, set); st = res.first; r = res.second
-            if (st != 200) return OpResult.bad("Set IP failed: ${fault(r, st)}")
+            if (st != 200) return OpResult.bad(L.t("Set IP failed: {0}", fault(r, st)))
             if (gw.isNotEmpty()) call(d, user, pass, "<tds:SetNetworkDefaultGateway><tds:IPv4Address>${esc(gw)}</tds:IPv4Address></tds:SetNetworkDefaultGateway>")
-            OpResult.good("IP set to $ip/$prefix via ONVIF. The camera may reboot to apply.")
+            OpResult.good(L.t("IP set to {0}/{1} via ONVIF. The camera may reboot to apply.", ip, prefix))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 
     fun factoryReset(d: Device, user: String, pass: String, hard: Boolean): OpResult {
         return try {
             val (st, r) = call(d, user, pass, "<tds:SetSystemFactoryDefault><tds:FactoryDefault>${if (hard) "Hard" else "Soft"}</tds:FactoryDefault></tds:SetSystemFactoryDefault>")
-            if (st == 200) OpResult.good("Factory reset sent (${if (hard) "hard" else "soft"}). Camera is resetting.") else OpResult.bad(fault(r, st))
+            if (st == 200) OpResult.good(L.t("Factory reset sent ({0}). Camera is resetting.", if (hard) "hard" else "soft")) else OpResult.bad(fault(r, st))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 
     fun reboot(d: Device, user: String, pass: String): OpResult {
         return try {
             val (st, r) = call(d, user, pass, "<tds:SystemReboot/>")
-            if (st == 200) OpResult.good("Reboot sent.") else OpResult.bad(fault(r, st))
+            if (st == 200) OpResult.good(L.t("Reboot sent.")) else OpResult.bad(fault(r, st))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 
@@ -247,7 +247,7 @@ object Hik {
                 "<DefaultGateway><ipAddress>${if (gw.isEmpty()) ip else gw}</ipAddress></DefaultGateway></IPAddress>"
             val (st, r) = Http.send("PUT", url(d, "/ISAPI/System/Network/interfaces/1/ipAddress"), user, pass,
                 body.toByteArray(Charsets.UTF_8), "application/xml", 8000)
-            if (st == 200) OpResult.good("IP set to $ip via Hikvision ISAPI.") else OpResult.bad("ISAPI set IP: HTTP $st ${tag(r, "statusString")}")
+            if (st == 200) OpResult.good(L.t("IP set to {0} via Hikvision ISAPI.", ip)) else OpResult.bad(L.t("ISAPI set IP: HTTP {0} {1}", st, tag(r, "statusString")))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 
@@ -255,14 +255,14 @@ object Hik {
         return try {
             val (st, r) = Http.send("PUT", url(d, "/ISAPI/System/factoryReset?mode=${if (full) "full" else "basic"}"),
                 user, pass, ByteArray(0), "application/xml", 8000)
-            if (st == 200) OpResult.good("Factory reset (${if (full) "full" else "basic"}) sent.") else OpResult.bad("HTTP $st ${tag(r, "statusString")}")
+            if (st == 200) OpResult.good(L.t("Factory reset ({0}) sent.", if (full) "full" else "basic")) else OpResult.bad(L.t("HTTP {0} {1}", st, tag(r, "statusString")))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 
     fun reboot(d: Device, user: String, pass: String): OpResult {
         return try {
             val (st, _) = Http.send("PUT", url(d, "/ISAPI/System/reboot"), user, pass, ByteArray(0), "application/xml", 8000)
-            if (st == 200) OpResult.good("Reboot sent.") else OpResult.bad("HTTP $st")
+            if (st == 200) OpResult.good(L.t("Reboot sent.")) else OpResult.bad(L.t("HTTP {0}", st))
         } catch (e: Exception) { OpResult.bad(e.message ?: "error") }
     }
 

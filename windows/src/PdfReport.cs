@@ -159,7 +159,7 @@ namespace CamFinder
                 if (p == 0)
                 {
                     Text(c, M, top - 15, data.Title, true, 15f, 0f);
-                    Text(c, M, top - 28, date + "  ·  " + devs.Count + (devs.Count == 1 ? " device" : " devices") +
+                    Text(c, M, top - 28, date + "  ·  " + devs.Count + " " + (devs.Count == 1 ? L.T("device") : L.T("devices")) +
                                          (string.IsNullOrEmpty(data.Subtitle) ? "" : "  ·  " + data.Subtitle), false, 9f, 0.4f);
                     top -= titleH;
                 }
@@ -202,7 +202,7 @@ namespace CamFinder
                     top -= h;
                 }
                 // footer
-                string foot = "TotalCamFinder report  ·  page " + (p + 1) + " of " + pages.Count;
+                string foot = L.T("TotalCamFinder report  ·  page {0} of {1}", p + 1, pages.Count);
                 Text(c, PW - M - Width(foot, false, 8f), M - 2, foot, false, 8f, 0.5f);
 
                 int content = pdf.Reserve();
@@ -220,7 +220,7 @@ namespace CamFinder
             return pdf.Finish(catalog, "TotalCamFinder report " + date);
         }
 
-        private static string Header(string col) { return col == ExportForm.SnapCol ? "Snapshot" : col; }
+        private static string Header(string col) { return L.T(col == ExportForm.SnapCol ? "Snapshot" : col); }
 
         // ---- snapshot cell -------------------------------------------------------------------------
 
@@ -267,7 +267,7 @@ namespace CamFinder
                 if (im == null)
                 {
                     c.Append("0.92 g ").Append(F(cx)).Append(' ').Append(F(cy)).Append(' ').Append(F(MULTI_W)).Append(' ').Append(F(cellH)).Append(" re f\n");
-                    string t = "head " + (i + 1) + " —";
+                    string t = L.T("head {0} —", i + 1);
                     Text(c, cx + (MULTI_W - Width(t, false, 7f)) / 2f, cy + cellH / 2f - 2.5f, t, false, 7f, 0.55f);
                     continue;
                 }

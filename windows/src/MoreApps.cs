@@ -59,7 +59,7 @@ namespace CamFinder
         {
             if (e.Line == null) return "";
             string v;
-            string lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            string lang = L.Lang;
             if (e.Line.TryGetValue(lang, out v) && !string.IsNullOrEmpty(v)) return v;
             return e.Line.TryGetValue("en", out v) ? v ?? "" : "";
         }
@@ -68,7 +68,7 @@ namespace CamFinder
         {
             if (apps == null || apps.Count == 0)
             {
-                MessageBox.Show(owner, "Couldn't load the list. Check the internet and try again.", "More apps from us");
+                MessageBox.Show(owner, L.T("Couldn't load the list. Check the internet and try again."), L.T("More apps from us"));
                 return;
             }
             using (var f = new Form { Text = "More apps from us", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
@@ -84,7 +84,7 @@ namespace CamFinder
                     f.Controls.Add(link); f.Controls.Add(line);
                     y += 58;
                 }
-                var close = new Button { Text = "Close", DialogResult = DialogResult.OK, Location = new Point(370, y), Width = 76 };
+                var close = new Button { Text = L.T("Close"), DialogResult = DialogResult.OK, Location = new Point(370, y), Width = 76 };
                 f.Controls.Add(close); f.AcceptButton = close; f.CancelButton = close;
                 f.ClientSize = new Size(460, y + 36);
                 f.ShowDialog(owner);

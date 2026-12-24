@@ -15,7 +15,7 @@ class Project(val file: File) {
     val name: String get() = file.nameWithoutExtension
     val parts = ArrayList<ProjectPart>()
 
-    fun nextPartLabel() = "Part ${parts.size + 1}"
+    fun nextPartLabel() = L.t("Part {0}", parts.size + 1)
 
     fun save() {
         val o = JSONObject().put("Format", 1).put("Name", name)
@@ -49,7 +49,7 @@ class Project(val file: File) {
                 m = MergedDevice(); list.add(m)
                 if (mac.isNotEmpty()) byMac[mac] = m
             } else if (ip.isNotEmpty() && m.dev.ip.isNotEmpty() && ip != m.dev.ip) {
-                m.notes.add("IP changed: ${m.dev.ip} (${m.lastPart}) → $ip (${part.label})")
+                m.notes.add(L.t("IP changed: {0} ({1}) → {2} ({3})", m.dev.ip, m.lastPart, ip, part.label))
                 m.ipChanged = true
             }
             m.apply(pd, part.label)
@@ -58,9 +58,9 @@ class Project(val file: File) {
             for (m in g) {
                 m.conflict = true
                 val others = g.filter { it !== m }.joinToString(", ") { if (it.dev.mac.isNotEmpty()) "MAC ${it.dev.mac}" else "another device" }
-                m.notes.add(0, "SAME IP as $others — IP conflict")
+                m.notes.add(0, L.t("SAME IP as {0} — IP conflict", others))
             }
-        for (m in list) if (m.passwordRejected) m.notes.add("Password was rejected — no model / serial / pictures")
+        for (m in list) if (m.passwordRejected) m.notes.add(L.t("Password was rejected — no model / serial / pictures"))
         for ((i, m) in list.withIndex()) m.dev.keyOverride = "P:$i"
         return list
     }

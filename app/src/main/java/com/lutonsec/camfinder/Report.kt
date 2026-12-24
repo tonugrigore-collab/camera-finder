@@ -52,9 +52,9 @@ object Report {
         "Web port" -> d.httpPort.toString()
         "Found by" -> d.source
         "Status" -> when {
-            !d.activated -> "Needs activation"
-            d.authFailedCreds.isNotEmpty() && d.authFailedCreds == d.detailsCreds -> "Password rejected"
-            else -> "Active"
+            !d.activated -> L.t("Needs activation")
+            d.authFailedCreds.isNotEmpty() && d.authFailedCreds == d.detailsCreds -> L.t("Password rejected")
+            else -> L.t("Active")
         }
         "Subnet mask" -> d.mask
         "Gateway" -> d.gateway
@@ -68,13 +68,13 @@ object Report {
         "TotalCamFinder-report-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) +
             when (fmt) { 0 -> ".pdf"; 1 -> ".csv"; else -> ".html" }
 
-    private fun header(c: String) = if (c == SNAP) "Snapshot" else c
+    private fun header(c: String) = L.t(if (c == SNAP) "Snapshot" else c)
 
     // ---- CSV ----
     @Synchronized fun csv(cols: List<String>, devs: List<Device>, ex: ReportExtras? = null): String {
         cur = ex
         val sb = StringBuilder()
-        sb.append(cols.joinToString(",") { csvCell(it) }).append("\r\n")
+        sb.append(cols.joinToString(",") { csvCell(header(it)) }).append("\r\n")
         for (d in devs) sb.append(cols.joinToString(",") { csvCell(value(d, it)) }).append("\r\n")
         return sb.toString()
     }
@@ -99,11 +99,11 @@ object Report {
         sb.append("td.nosnap{color:#999;text-align:center}")
         sb.append("tr.conflict td{background:#ffd6d6!important}tr.changed td{background:#fff4cc!important}")
         sb.append("tr{page-break-inside:avoid}@media print{body{margin:10px}}</style></head><body>")
-        sb.append("<h1>").append(esc(ex?.title ?: "TotalCamFinder — device report")).append("</h1>")
+        sb.append("<h1>").append(esc(ex?.title ?: L.t("TotalCamFinder — device report"))).append("</h1>")
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
         sb.append("<div class=\"sub\">").append(esc(now)).append(" · ")
             .append(if (ex != null && ex.subtitle.isNotEmpty()) esc(ex.subtitle) + " · " else "").append(devs.size)
-            .append(if (devs.size == 1) " device" else " devices").append("</div>")
+            .append(" " + if (devs.size == 1) L.t("device") else L.t("devices")).append("</div>")
         sb.append("<table><thead><tr>")
         for (c in cols) sb.append("<th>").append(esc(header(c))).append("</th>")
         sb.append("</tr></thead><tbody>")
@@ -259,8 +259,8 @@ object Report {
                 val c: Canvas = page.canvas
                 var top = m
                 if (p == 0) {
-                    c.drawText(ex?.title ?: "TotalCamFinder — device report", m, top + 15f, Paint(bold).apply { textSize = 15f })
-                    c.drawText("$date  ·  " + (if (ex != null && ex.subtitle.isNotEmpty()) ex.subtitle + "  ·  " else "") + "${devs.size} " + (if (devs.size == 1) "device" else "devices"), m, top + 28f,
+                    c.drawText(ex?.title ?: L.t("TotalCamFinder — device report"), m, top + 15f, Paint(bold).apply { textSize = 15f })
+                    c.drawText("$date  ·  " + (if (ex != null && ex.subtitle.isNotEmpty()) ex.subtitle + "  ·  " else "") + "${devs.size} " + (if (devs.size == 1) L.t("device") else L.t("devices")), m, top + 28f,
                         Paint(reg).apply { textSize = 9f; color = Color.rgb(102, 102, 102) })
                     top += titleH
                 }
@@ -311,7 +311,7 @@ object Report {
                                     if (b == null) {
                                         fill.color = Color.rgb(235, 235, 235)
                                         c.drawRect(cx, cy, cx + multiW, cy + cellH, fill)
-                                        val t = "head ${k + 1} —"
+                                        val t = L.t("head {0} —", k + 1)
                                         val sp = Paint(reg).apply { textSize = 7f; color = Color.rgb(140, 140, 140) }
                                         c.drawText(t, cx + (multiW - sp.measureText(t)) / 2f, cy + cellH / 2f + 2.5f, sp)
                                         continue
@@ -332,7 +332,7 @@ object Report {
                     }
                     top += h
                 }
-                val foot = "TotalCamFinder report  ·  page ${p + 1} of ${pages.size}"
+                val foot = L.t("TotalCamFinder report  ·  page {0} of {1}", p + 1, pages.size)
                 val fp = Paint(reg).apply { textSize = 8f; color = Color.rgb(128, 128, 128) }
                 c.drawText(foot, pw - m - fp.measureText(foot), ph - m + 4f, fp)
                 doc.finishPage(page)

@@ -40,6 +40,7 @@ class LiveActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_live)
+        L.apply(findViewById(android.R.id.content))
         playerView = findViewById(R.id.playerView)
         statusLabel = findViewById(R.id.liveStatus)
         streamButton = findViewById(R.id.streamButton)
@@ -48,9 +49,9 @@ class LiveActivity : AppCompatActivity() {
         brand = intent.getStringExtra("brand") ?: ""
         user = intent.getStringExtra("user") ?: ""
         pass = intent.getStringExtra("pass") ?: ""
-        title = "Live — $ip"
+        title = L.t("Live — {0}", ip)
 
-        streamButton.text = "Sub stream"
+        streamButton.text = L.t("Sub stream")
         streamButton.setOnClickListener {
             useSub = !useSub
             streamButton.text = if (useSub) "Sub stream" else "Main stream"
@@ -64,7 +65,7 @@ class LiveActivity : AppCompatActivity() {
     private fun start() {
         candidates = Rtsp.urls(ip, brand, user, pass, useSub)
         idx = 0
-        statusLabel.text = "Connecting (" + (if (useSub) "sub" else "main") + ")…"
+        statusLabel.text = L.t("Connecting (") + (if (useSub) "sub" else "main") + ")…"
         play()
     }
 
@@ -72,7 +73,7 @@ class LiveActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         release()
         if (idx >= candidates.size) {
-            statusLabel.text = "Couldn't play the live stream. Check the password, or use Open in browser."
+            statusLabel.text = L.t("Couldn't play the live stream. Check the password, or use Open in browser.")
             return
         }
         val p = ExoPlayer.Builder(this).build()

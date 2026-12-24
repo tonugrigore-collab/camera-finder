@@ -89,8 +89,8 @@ object License {
     }
 
     fun status(ctx: Context): String = when {
-        isFull(ctx) -> "Full version"
-        trialDaysLeft(ctx) > 0 -> "Trial: ${trialDaysLeft(ctx)} day${if (trialDaysLeft(ctx) == 1) "" else "s"} left"
-        else -> "Free version"
+        isFull(ctx) -> L.t("Full version")
+        trialDaysLeft(ctx) > 0 -> if (trialDaysLeft(ctx) == 1) L.t("Trial: 1 day left") else L.t("Trial: {0} days left", trialDaysLeft(ctx))
+        else -> L.t("Free version")
     }
 }

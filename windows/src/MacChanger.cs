@@ -21,7 +21,7 @@ namespace CamFinder
         public static OpResult SetMac(LocalNic nic, string macText)
         {
             string mac = CleanHex(macText);
-            if (mac.Length != 12) return OpResult.Bad("Enter a 12-hex-digit MAC, e.g. 001122AABBCC.");
+            if (mac.Length != 12) return OpResult.Bad(L.T("Enter a 12-hex-digit MAC, e.g. 001122AABBCC."));
             return Admin.IsElevated ? ApplyDirect(nic, mac) : Admin.ToResult(Admin.Call("SETMAC", nic.Id, nic.Name, mac));
         }
 
@@ -38,7 +38,7 @@ namespace CamFinder
         public static OpResult SetIp(LocalNic nic, string ipText, string maskText, string gwText)
         {
             IPAddress ip;
-            if (!IPAddress.TryParse((ipText ?? "").Trim(), out ip)) return OpResult.Bad("Enter a valid IP, e.g. 192.168.1.50.");
+            if (!IPAddress.TryParse((ipText ?? "").Trim(), out ip)) return OpResult.Bad(L.T("Enter a valid IP, e.g. 192.168.1.50."));
             return Admin.IsElevated ? SetIpDirect(nic, ipText, maskText, gwText)
                                     : Admin.ToResult(Admin.Call("SETIP", nic.Id, nic.Name, ipText ?? "", maskText ?? "", gwText ?? ""));
         }
@@ -53,7 +53,7 @@ namespace CamFinder
         internal static OpResult SetIpDirect(LocalNic nic, string ipText, string maskText, string gwText)
         {
             IPAddress ip, mask, gw = null;
-            if (!IPAddress.TryParse((ipText ?? "").Trim(), out ip)) return OpResult.Bad("Enter a valid IP, e.g. 192.168.1.50.");
+            if (!IPAddress.TryParse((ipText ?? "").Trim(), out ip)) return OpResult.Bad(L.T("Enter a valid IP, e.g. 192.168.1.50."));
             if (!IPAddress.TryParse((maskText ?? "").Trim(), out mask)) mask = IPAddress.Parse("255.255.255.0");
             string g = (gwText ?? "").Trim();
             if (g.Length > 0) IPAddress.TryParse(g, out gw);
@@ -61,12 +61,12 @@ namespace CamFinder
             {
                 using (var cfg = AdapterConfig(nic))
                 {
-                    if (cfg == null) return OpResult.Bad("Couldn't find the adapter's IP settings.");
+                    if (cfg == null) return OpResult.Bad(L.T("Couldn't find the adapter's IP settings."));
                     uint rc = Invoke(cfg, "EnableStatic", "IPAddress", new[] { ip.ToString() }, "SubnetMask", new[] { mask.ToString() });
-                    if (rc > 1) return OpResult.Bad("Couldn't set the IP: " + WmiError(rc));
+                    if (rc > 1) return OpResult.Bad(L.T("Couldn't set the IP: ") + WmiError(rc));
                     if (gw != null) Invoke(cfg, "SetGateways", "DefaultIPGateway", new[] { gw.ToString() }, "GatewayCostMetric", new ushort[] { 1 });
                 }
-                return OpResult.Good("This PC is now " + ip + ". A camera whose IP filter allows " + ip + " will accept you — open it, then clear the filter. Use 'Restore IP' when done.");
+                return OpResult.Good(L.T("This PC is now ") + ip + L.T(". A camera whose IP filter allows ") + ip + L.T(" will accept you — open it, then clear the filter. Use 'Restore IP' when done."));
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
@@ -77,12 +77,12 @@ namespace CamFinder
             {
                 using (var cfg = AdapterConfig(nic))
                 {
-                    if (cfg == null) return OpResult.Bad("Couldn't find the adapter's IP settings.");
+                    if (cfg == null) return OpResult.Bad(L.T("Couldn't find the adapter's IP settings."));
                     uint rc = Invoke(cfg, "EnableDHCP");
-                    if (rc > 1) return OpResult.Bad("Couldn't switch back to automatic: " + WmiError(rc));
+                    if (rc > 1) return OpResult.Bad(L.T("Couldn't switch back to automatic: ") + WmiError(rc));
                     Invoke(cfg, "SetDNSServerSearchOrder", "DNSServerSearchOrder", null);   // DNS from DHCP too
                 }
-                return OpResult.Good("Adapter back to automatic (DHCP).");
+                return OpResult.Good(L.T("Adapter back to automatic (DHCP)."));
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
@@ -92,15 +92,15 @@ namespace CamFinder
             try
             {
                 string sub = FindSubkey(nic);
-                if (sub == null) return OpResult.Bad("Couldn't find the adapter's driver key.");
+                if (sub == null) return OpResult.Bad(L.T("Couldn't find the adapter's driver key."));
                 using (var k = Registry.LocalMachine.OpenSubKey(ClassRoot + "\\" + sub, true))
                 {
-                    if (k == null) return OpResult.Bad("Access denied to the adapter's settings.");
+                    if (k == null) return OpResult.Bad(L.T("Access denied to the adapter's settings."));
                     if (macOrNull == null) k.DeleteValue("NetworkAddress", false);
                     else k.SetValue("NetworkAddress", macOrNull, RegistryValueKind.String);
                 }
                 string reset = Bounce(nic);
-                return OpResult.Good((macOrNull == null ? "Restored the original MAC. " : "MAC set to " + Pretty(macOrNull) + ". ") + reset);
+                return OpResult.Good((macOrNull == null ? L.T("Restored the original MAC. ") : L.T("MAC set to ") + Pretty(macOrNull) + ". ") + reset);
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }

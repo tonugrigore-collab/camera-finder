@@ -51,6 +51,8 @@ jobs:
           & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\TotalCamFinder.exe `
             /win32manifest:windows\src\app.manifest /win32icon:windows\src\app.ico `
             /resource:windows\src\oui.txt.gz,oui `
+            /resource:app\src\main\assets\i18n\ro.json,i18n.ro /resource:app\src\main\assets\i18n\ru.json,i18n.ru `
+            /resource:app\src\main\assets\i18n\fr.json,i18n.fr /resource:app\src\main\assets\i18n\es.json,i18n.es `
             /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
             @store $src
           if ($LASTEXITCODE -ne 0) { throw "compile failed" }
@@ -58,9 +60,9 @@ jobs:
       - name: Run tests
         shell: pwsh
         run: |
-          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap','Admin','MacChanger','Protocols','Details' | ForEach-Object { "windows\src\$_.cs" }
+          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap','Admin','MacChanger','Protocols','Details','L','Settings' | ForEach-Object { "windows\src\$_.cs" }
           & $env:CSC /nologo /target:exe /out:out\tests.exe /resource:windows\src\oui.txt.gz,oui `
-            /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Windows.Forms.dll /r:System.Management.dll $t windows\test\Tests.cs
+            /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll $t windows\test\Tests.cs
           if ($LASTEXITCODE -ne 0) { throw "test compile failed" }
           & out\tests.exe | Tee-Object -FilePath out\tests.txt
           if ((Get-Content out\tests.txt -Raw) -match 'FAIL') { throw "tests failed" }
@@ -92,6 +94,10 @@ jobs:
           $p = Start-Process out\TotalCamFinder.exe -ArgumentList '--demo', "$PWD\out\shot-main.png" -PassThru
           $p.WaitForExit(30000) | Out-Null
           if (Test-Path out\shot-main.png) { Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile("$PWD\out\shot-main.png"); Write-Host "shot: $($i.Width)x$($i.Height)"; $i.Dispose() } else { Write-Host "no screenshot" }
+          foreach ($lg in 'ro','ru','fr','es') {
+            $q = Start-Process out\TotalCamFinder.exe -ArgumentList '--demo', "$PWD\out\shot-main-$lg.png", $lg -PassThru
+            $q.WaitForExit(30000) | Out-Null
+          }
 
       - name: Build classic installer (TotalCamFinderSetup.exe)
         shell: pwsh
@@ -187,6 +193,7 @@ jobs:
           Copy-Item out\helpertest.txt $d\
           if (Test-Path out\wack-report.xml) { Copy-Item out\wack-report.xml $d\ }
           if (Test-Path out\shot-main.png) { Copy-Item out\shot-main.png $d\ }
+          Get-ChildItem out\shot-main-*.png -ErrorAction SilentlyContinue | Copy-Item -Destination $d\
           "$env:APPVER  $env:GITHUB_SHA" | Set-Content "$d\BUILD.txt"
           Set-Location $d
           git init -q; git checkout -q -b windows-dist

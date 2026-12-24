@@ -228,13 +228,13 @@ Header(user, pass, clockOffset) +
             try { r = Call(d, user, pass, "<tds:GetNetworkInterfaces/>", out st); }
             catch (WebException wex)
             {
-                return OpResult.Bad("Couldn't reach ONVIF on this camera (" + wex.Message + "). ONVIF may be turned off — " +
-                                    "enable it in the camera's web page (Open in Browser), or change the IP there.");
+                return OpResult.Bad(L.T("Couldn't reach ONVIF on this camera (") + wex.Message + L.T("). ONVIF may be turned off — ") +
+                                    L.T("enable it in the camera's web page (Open in Browser), or change the IP there."));
             }
             if (IsAuthFault(r, st)) return OpResult.Bad(OnvifLoginRefused);
             if (st != 200)
-                return OpResult.Bad("ONVIF isn't answering on this camera (" + Fault(r, st) + "). It may be turned off — " +
-                                    "enable ONVIF in the camera's web page, or change the IP there.");
+                return OpResult.Bad(L.T("ONVIF isn't answering on this camera (") + Fault(r, st) + L.T("). It may be turned off — ") +
+                                    L.T("enable ONVIF in the camera's web page, or change the IP there."));
             string token = AttrToken(r);
             if (string.IsNullOrEmpty(token)) token = "eth0";
 
@@ -254,16 +254,16 @@ Header(user, pass, clockOffset) +
             try { r = Call(d, user, pass, set, out st); }
             catch (WebException wex) { return Details.Dropped(wex, done + " It switches over now — run Find again to see it at the new IP."); }
             if (IsAuthFault(r, st)) return OpResult.Bad(OnvifLoginRefused);
-            if (st != 200) return OpResult.Bad("The camera refused the new IP: " + Fault(r, st));
+            if (st != 200) return OpResult.Bad(L.T("The camera refused the new IP: ") + Fault(r, st));
 
             // Many cameras only apply the new address after a restart, and say so.
             if (System.Text.RegularExpressions.Regex.IsMatch(r ?? "", "<(?:\\w+:)?RebootNeeded>\\s*true", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             {
                 int st3;
                 try { Call(d, user, pass, "<tds:SystemReboot/>", out st3); } catch { }
-                return OpResult.Good(done + " The camera is restarting to apply it — give it a minute, then run Find again.");
+                return OpResult.Good(done + L.T(" The camera is restarting to apply it — give it a minute, then run Find again."));
             }
-            return OpResult.Good(done + " Run Find again to see it at the new IP.");
+            return OpResult.Good(done + L.T(" Run Find again to see it at the new IP."));
         }
 
         private static bool IsAuthFault(string r, int st)
@@ -279,7 +279,7 @@ Header(user, pass, clockOffset) +
                 int st;
                 string r = Call(d, user, pass, "<tds:SetSystemFactoryDefault><tds:FactoryDefault>" +
                                 (hard ? "Hard" : "Soft") + "</tds:FactoryDefault></tds:SetSystemFactoryDefault>", out st);
-                return st == 200 ? OpResult.Good("Factory reset sent (" + (hard ? "hard" : "soft") + "). Camera is resetting.")
+                return st == 200 ? OpResult.Good(L.T("Factory reset sent (") + (hard ? "hard" : "soft") + L.T("). Camera is resetting."))
                                  : OpResult.Bad(Fault(r, st));
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
@@ -288,7 +288,7 @@ Header(user, pass, clockOffset) +
         public static OpResult Reboot(Device d, string user, string pass)
         {
             try { int st; string r = Call(d, user, pass, "<tds:SystemReboot/>", out st);
-                  return st == 200 ? OpResult.Good("Reboot sent.") : OpResult.Bad(Fault(r, st)); }
+                  return st == 200 ? OpResult.Good(L.T("Reboot sent.")) : OpResult.Bad(Fault(r, st)); }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
 
@@ -348,15 +348,15 @@ Header(user, pass, clockOffset) +
                 try { r = Http.Send("PUT", Url(d, "/ISAPI/System/Network/interfaces/1/ipAddress"), user, pass, body, "application/xml", 8000, out st); }
                 catch (WebException wex) { return Details.Dropped(wex, done + " It switches over now — run Find again to see it at the new IP."); }
                 if (st == 401) return OpResult.Bad(Details.WrongPassword);
-                if (st != 200) return OpResult.Bad("ISAPI set IP: HTTP " + st + " " + Tag(r, "statusString"));
+                if (st != 200) return OpResult.Bad(L.T("ISAPI set IP: HTTP ") + st + " " + Tag(r, "statusString"));
                 // Some models answer "reboot required" and only switch after a restart.
                 if (r.IndexOf("rebootRequired", StringComparison.OrdinalIgnoreCase) >= 0 || Tag(r, "statusCode") == "7")
                 {
                     int st2;
                     try { Http.Send("PUT", Url(d, "/ISAPI/System/reboot"), user, pass, "", "application/xml", 8000, out st2); } catch { }
-                    return OpResult.Good(done + " The camera is restarting to apply it — give it a minute, then run Find again.");
+                    return OpResult.Good(done + L.T(" The camera is restarting to apply it — give it a minute, then run Find again."));
                 }
-                return OpResult.Good(done + " Run Find again to see it at the new IP.");
+                return OpResult.Good(done + L.T(" Run Find again to see it at the new IP."));
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
@@ -368,7 +368,7 @@ Header(user, pass, clockOffset) +
             {
                 int st; string r = Http.Send("PUT", Url(d, "/ISAPI/System/factoryReset?mode=" + (full ? "full" : "basic")),
                                              user, pass, "", "application/xml", 8000, out st);
-                return st == 200 ? OpResult.Good("Factory reset (" + (full ? "full" : "basic") + ") sent.")
+                return st == 200 ? OpResult.Good(L.T("Factory reset (") + (full ? "full" : "basic") + L.T(") sent."))
                                  : OpResult.Bad("HTTP " + st + " " + Tag(r, "statusString"));
             }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
@@ -377,7 +377,7 @@ Header(user, pass, clockOffset) +
         public static OpResult Reboot(Device d, string user, string pass)
         {
             try { int st; Http.Send("PUT", Url(d, "/ISAPI/System/reboot"), user, pass, "", "application/xml", 8000, out st);
-                  return st == 200 ? OpResult.Good("Reboot sent.") : OpResult.Bad("HTTP " + st); }
+                  return st == 200 ? OpResult.Good(L.T("Reboot sent.")) : OpResult.Bad("HTTP " + st); }
             catch (Exception ex) { return OpResult.Bad(ex.Message); }
         }
 

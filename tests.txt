@@ -1,0 +1,42 @@
+TotalCamFinder core tests
+  ok   IpToUint 1.2.3.4 == 0x04030201
+  ok   UintToIp round trip
+  ok   same subnet .10/.64
+  ok   diff subnet .1.x/.2.x
+  ok   /24 host count == 254
+  ok   /24 first == .1
+  ok   /24 last == .254
+  ok   sweep from host IP still starts at .1
+  ok   temp in camera subnet
+  ok   temp != camera
+    4419B6 -> 'Hangzhou Hikvision Digital Technology'
+  ok   OUI loads something
+  ok   short Hikvision
+  ok   short Dahua
+  ok   short Honeywell
+  ok   DHIP probe starts 20 00 00 00 'DHIP'
+  ok   Xiongmai probe is 20 bytes, msg 1530
+  ok   ONVIF probe is WS-Discovery Probe
+  ok   SADP probe is inquiry XML
+  ok   BACnet I-Am -> device 12345, Johnson Controls
+  ok   BACnet Who-Is is 12 bytes
+  ok   EtherNet/IP identity -> Allen-Bradley PLC
+  ok   PROFINET DCP -> name, model, IP
+  ok   DCP identify frame
+  ok   Bonjour printer -> name, host, model, service
+  ok   NetBIOS status -> computer name
+  ok   NetBIOS query is 50 bytes
+  ok   device rules loaded
+  ok   Kostal MAC (Interroll MultiControl) -> PLC/Industrial
+  ok   Hikvision DS-K2604T -> Access control
+  ok   Hikvision DS-KD8003 -> Intercom
+  ok   Hikvision DS-7608NI -> NVR/DVR
+  ok   Hikvision DS-2CD -> Camera
+  ok   Kantech KT-400 web page -> Access control
+  ok   Brother + 9100 -> Printer
+  ok   Chromecast port -> TV/Media
+  ok   private MAC -> phone/laptop
+  ok   SMB port -> Computer
+  ok   FAAC MAC -> Gate/Barrier
+  ok   Model ARC from a non-camera maker is not an alarm panel
+ALL PASS

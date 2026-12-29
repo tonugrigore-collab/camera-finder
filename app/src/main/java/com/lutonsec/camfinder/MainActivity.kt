@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         intent?.getStringExtra("lang")?.let { L.choose(this, it) }
         L.init(this)
+        DeviceTypes.init(this)
         setContentView(R.layout.activity_main)
         L.apply(findViewById(android.R.id.content))
         title = "TotalCamFinder  v" + BuildConfig.VERSION_NAME
@@ -184,21 +185,28 @@ class MainActivity : AppCompatActivity() {
     private fun deepSweep(nic: LocalNic) {
         val hosts = NetUtil.subnetHosts(nic.ipInt, nic.prefix)
         val pool = Executors.newFixedThreadPool(64)
+        // Phones without root can't read the ARP table, so also keep every address that answered a ping or a port.
+        val answered = java.util.Collections.synchronizedSet(HashSet<String>())
         for (h in hosts) pool.submit {
-            try { InetAddress.getByName(h).isReachable(250) } catch (_: Exception) {}
-            try { Socket().use { it.connect(InetSocketAddress(h, 80), 150) } } catch (_: Exception) {}
+            try { if (InetAddress.getByName(h).isReachable(250)) answered.add(h) } catch (_: Exception) {}
+            if (h !in answered) for (port in intArrayOf(80, 443, 445, 554, 9100, 22, 8080)) {
+                try { Socket().use { it.connect(InetSocketAddress(h, port), 150) }; answered.add(h); break } catch (_: Exception) {}
+            }
         }
-        pool.shutdown(); try { pool.awaitTermination(8, TimeUnit.SECONDS) } catch (_: Exception) {}
+        pool.shutdown(); try { pool.awaitTermination(20, TimeUnit.SECONDS) } catch (_: Exception) {}
+        val inArp = HashSet<String>()
         for (line in Root.readArp().lines().drop(1)) {
             val cols = line.trim().split(Regex("\\s+"))
             if (cols.size >= 4) {
                 val ip = cols[0]; val mac = cols[3]
                 if (mac != "00:00:00:00:00:00" && mac.count { it == ':' } == 5) {
                     val d = Device().apply { this.ip = ip; this.mac = mac.uppercase(); source = "ARP" }
+                    inArp.add(ip)
                     upsert(d)
                 }
             }
         }
+        for (h in synchronized(answered) { answered.toList() }) if (h !in inArp) upsert(Device().apply { ip = h; source = "Ping" })
     }
 
     /** ONVIF hits carry no MAC; fill it from the ARP table so the vendor shows. */
@@ -278,11 +286,15 @@ class MainActivity : AppCompatActivity() {
 
     // ---- actions ----
     private fun showActions(d: Device) {
-        val items = arrayOf(L.t("Live view"), L.t("Open in browser"), L.t("Change IP / settings"), L.t("Reset help"), L.t("Factory reset"), L.t("Reboot"), L.t("Copy IP"))
+        // camera actions only for cameras, recorders, intercoms and access devices; other devices get browser + copy IP
+        val all = listOf(0 to L.t("Live view"), 1 to L.t("Open in browser"), 2 to L.t("Change IP / settings"), 3 to L.t("Reset help"),
+            4 to L.t("Factory reset"), 5 to L.t("Reboot"), 6 to L.t("Copy IP"))
+        val shown = if (Details.looksLikeCamera(d)) all else all.filter { it.first == 1 || it.first == 6 }
+        val items = shown.map { it.second }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("${d.ip}   ${if (d.brand.isNotEmpty()) d.brand else d.vendor}")
-            .setItems(items) { _, which ->
-                when (which) {
+            .setTitle("${d.ip}   ${d.name.ifEmpty { if (d.brand.isNotEmpty()) d.brand else d.vendor }}")
+            .setItems(items) { _, idx ->
+                when (shown[idx].first) {
                     0 -> if (gate()) liveView(d)
                     1 -> openInBrowser(d)
                     2 -> if (gate()) changeIp(d)
@@ -917,10 +929,10 @@ class MainActivity : AppCompatActivity() {
             val t1 = view.findViewById<TextView>(android.R.id.text1)
             val t2 = view.findViewById<TextView>(android.R.id.text2)
             val brand = if (d.brand.isNotEmpty()) d.brand else "?"
-            val typeStr = if (d.type.isNotEmpty() && d.type != "?") "  ·  ${d.type}" else ""
+            val typeStr = if (d.type.isNotEmpty() && d.type != "?") "  ·  ${L.t(d.type)}" else ""
             t1.text = "${d.ip}    $brand$typeStr"
-            val bits = listOfNotNull(d.vendor.ifEmpty { null }, d.model.ifEmpty { null },
-                if (d.heads > 1) "${d.heads} heads" else null,
+            val bits = listOfNotNull(d.name.ifEmpty { null }, d.vendor.ifEmpty { null }, d.model.ifEmpty { null },
+                if (d.heads > 1) L.t("{0} heads", d.heads) else null,
                 if (d.serial.isNotEmpty()) "S/N ${d.serial}" else null,
                 d.mac.ifEmpty { null }, L.t("Web {0}", if (d.httpPort > 0) d.httpPort else 80), d.source.ifEmpty { null },
                 if (d.authFailedCreds.isNotEmpty() && d.authFailedCreds == d.detailsCreds) "wrong password" else null)

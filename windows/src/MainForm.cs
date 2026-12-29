@@ -16,7 +16,7 @@ namespace CamFinder
         private TextBox _pass, _port;
         private ComboBox _user;          // saved logins (user names only — passwords stay hidden)
         private Label _loginState;
-        public const string Version = "v3.1.0 (2026-12-23)";   // bump each build so you can tell versions apart
+        public const string Version = "v3.2.0 (2026-12-29)";   // bump each build so you can tell versions apart
         private CheckBox _arp;
         private Button _find, _open, _changeIp, _reset, _reboot, _copy, _help, _ping, _mac, _dhcp;
         private ListView _list;
@@ -213,6 +213,13 @@ namespace CamFinder
             var btnExport = B(L.T("Export…"), 86); btnExport.Click += (s, e) => { if (Gate()) Export(); };
             var btnProject = B(L.T("Project…"), 90); btnProject.Click += (s, e) => { if (Gate()) ShowProject(); };
             _help = B(L.T("Reset help"), 100); _help.Click += (s, e) => ResetHelp();
+            // camera actions only for cameras, recorders, intercoms and access devices; others keep browser, copy IP and ping
+            _list.SelectedIndexChanged += (s, e) =>
+            {
+                var d = Selected();
+                bool cam = d == null || Details.LooksLikeCamera(d);
+                _changeIp.Enabled = _reset.Enabled = _reboot.Enabled = btnLive.Enabled = _help.Enabled = cam;
+            };
 
             _log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                                  Location = new Point(10, 44), Width = 920, Height = 50, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom,
@@ -350,6 +357,19 @@ namespace CamFinder
                 try
                 {
                     Discovery.ScanAll(nics, 5, Upsert, Log);
+                    if (!_cancel && Pcap.IsInstalled())
+                    {
+                        // PROFINET (Siemens, Interroll and other industrial devices) — plain Ethernet, any subnet
+                        SetStatus(L.T("Looking for PROFINET devices…"));
+                        var dcp = new List<Thread>();
+                        foreach (var nic in nics)
+                        {
+                            var n = nic;
+                            var t = new Thread(() => { try { Pcap.DcpIdentify(n, 3, Upsert, Log); } catch { } }) { IsBackground = true };
+                            dcp.Add(t); t.Start();
+                        }
+                        foreach (var t in dcp) t.Join(6000);
+                    }
                     if (_arp.Checked && !_cancel)
                     {
                         SetStatus(L.T("ARP sweep across all subnets…"));
@@ -499,7 +519,7 @@ namespace CamFinder
             it.SubItems[0].Text = d.Ip;
             it.SubItems[1].Text = d.Vendor;
             it.SubItems[2].Text = d.Brand;
-            it.SubItems[3].Text = d.Type;
+            it.SubItems[3].Text = L.T(d.Type);
             it.SubItems[4].Text = d.Model;
             it.SubItems[5].Text = d.Heads > 0 ? d.Heads.ToString() : "";
             it.SubItems[6].Text = d.Serial;

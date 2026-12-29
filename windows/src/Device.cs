@@ -18,7 +18,9 @@ namespace CamFinder
         public string OnvifXAddr = "";   // ONVIF device service URL if found by WS-Discovery
         public bool Activated = true;    // Hikvision: false = needs activation (no password set yet)
         public string Source = "";       // which probe found it: ONVIF / SADP / Dahua / DVRIP / Xiongmai / ARP
-        public string Type = "";         // Camera / Printer / Switch-Router / PC / NAS — from fingerprinting
+        public string Type = "";         // Camera / Printer / Access control / … — DeviceTypes rules (devicetypes.json)
+        public string Info = "";         // text the device told us about itself (web title, UPnP, SNMP, Bonjour) — for the type rules
+        public string UpnpLocation = ""; // UPnP description URL from the SSDP reply
 
         // Filled by the password lookup (Details.Fill): number of video heads/channels, and per head the
         // camera-declared snapshot and RTSP addresses (ONVIF). Index 0 = head 1. Entries may be "".
@@ -53,6 +55,8 @@ namespace CamFinder
             if (string.IsNullOrEmpty(Mask)) Mask = o.Mask;
             if (string.IsNullOrEmpty(Gateway)) Gateway = o.Gateway;
             if (string.IsNullOrEmpty(OnvifXAddr)) OnvifXAddr = o.OnvifXAddr;
+            if (string.IsNullOrEmpty(UpnpLocation)) UpnpLocation = o.UpnpLocation;
+            if (!string.IsNullOrEmpty(o.Info) && (Info ?? "").IndexOf(o.Info, StringComparison.Ordinal) < 0) Info = ((Info ?? "") + " " + o.Info).Trim();
             if (!o.Activated) Activated = false;
             if (!string.IsNullOrEmpty(o.Source) &&
                 (string.IsNullOrEmpty(Source) || !Source.Contains(o.Source)))

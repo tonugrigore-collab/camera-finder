@@ -43,7 +43,7 @@ object Report {
         "IP" -> d.ip
         "Vendor (from MAC)" -> d.vendor
         "Brand" -> d.brand
-        "Type" -> d.type
+        "Type" -> L.t(d.type)
         "Model" -> d.model
         "Heads" -> if (d.heads > 0) d.heads.toString() else ""
         "Serial" -> d.serial

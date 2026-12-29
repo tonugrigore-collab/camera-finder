@@ -116,7 +116,10 @@ namespace CamFinder
         // to also unicast the reply to our source port, so we catch it even without binding :5353.
         public static byte[] BuildMdnsProbe()
         {
-            string[] svcs = { "_axis-video._tcp.local", "_rtsp._tcp.local", "_http._tcp.local", "_services._dns-sd._udp.local" };
+            string[] svcs = { "_axis-video._tcp.local", "_rtsp._tcp.local", "_http._tcp.local", "_services._dns-sd._udp.local",
+                              "_ipp._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local", "_googlecast._tcp.local",
+                              "_airplay._tcp.local", "_raop._tcp.local", "_smb._tcp.local", "_workstation._tcp.local",
+                              "_device-info._tcp.local", "_hap._tcp.local", "_afpovertcp._tcp.local", "_spotify-connect._tcp.local" };
             var b = new List<byte>();
             b.Add(0); b.Add(0);                 // transaction ID
             b.Add(0); b.Add(0);                 // flags: standard query
@@ -204,7 +207,8 @@ namespace CamFinder
             Socket dvrip = MakeBound(5050, nics, null, log);
             Socket xm = MakeBound(34569, nics, null, log);
             Socket mdns = MakeBound(5353, nics, MCAST_MDNS, log);   // Bonjour replies come back to :5353
-            foreach (var s in new[] { sadp, dhip, dvrip, xm, mdns }) if (s != null) spawnReader(s);
+            Socket bacnet = MakeBound(47808, nics, null, log);      // BACnet I-Am is often broadcast to :47808
+            foreach (var s in new[] { sadp, dhip, dvrip, xm, mdns, bacnet }) if (s != null) spawnReader(s);
 
             // Per-NIC ephemeral sender/receiver (catches ONVIF + any unicast replies to source port).
             var senders = new List<Socket>();
@@ -233,6 +237,8 @@ namespace CamFinder
             byte[] xmP = BuildXiongmaiProbe();
             byte[] mdnsP = BuildMdnsProbe();
             byte[] ssdpP = BuildSsdpProbe();
+            byte[] bacP = Probes.BuildBacnetWhoIs();
+            byte[] eipP = Probes.BuildEipListIdentity();
 
             Action sendBurst = delegate
             {
@@ -253,6 +259,9 @@ namespace CamFinder
                         TrySend(s, xmP, bc.ToString(), 34569);
                         TrySend(s, mdnsP, MCAST_MDNS, 5353);    // Bonjour (catches unconfigured Axis etc.)
                         TrySend(s, ssdpP, MCAST_WS, 1900);      // SSDP / UPnP M-SEARCH
+                        TrySend(s, bacP, bc.ToString(), 47808);  // BACnet Who-Is (building control)
+                        TrySend(s, eipP, bc.ToString(), 44818);  // EtherNet/IP List Identity (PLCs)
+                        TrySend(s, eipP, "255.255.255.255", 44818);
                     }
                 }
                 // also fire SADP/DHIP/mDNS from their fixed sockets so to-port replies are guaranteed captured
@@ -260,6 +269,7 @@ namespace CamFinder
                 TrySend(dhip, dhipP, MCAST_DAHUA, 37810);
                 TrySend(dhip, dhipP, "255.255.255.255", 37810);
                 TrySend(mdns, mdnsP, MCAST_MDNS, 5353);
+                foreach (var nic in nics) TrySend(bacnet, bacP, NetUtil.Broadcast(nic).ToString(), 47808);
             };
 
             log("sending probes on " + nics.Count + " interface(s)...");
@@ -309,6 +319,8 @@ namespace CamFinder
                 // source address IS the camera, so these surface a device even when nothing else answers.
                 if (from != null && from.Port == 5353) return ParseMdns(data, from);
                 if (from != null && from.Port == 1900) return ParseSsdp(Encoding.ASCII.GetString(data), from);
+                if (from != null && from.Port == 47808) return Probes.ParseBacnetIAm(data, from.Address.ToString());
+                if (from != null && from.Port == 44818) return Probes.ParseEip(data, from.Address.ToString());
                 if (data.Length > 12 && data[0] == 'H' && data[1] == 'T' && data[2] == 'T' && data[3] == 'P')
                 {
                     string t = Encoding.ASCII.GetString(data);   // SSDP reply from a non-standard source port
@@ -446,16 +458,16 @@ namespace CamFinder
         // hint and a hostname (e.g. "axis-b8a44f1c2d3e.local"); fingerprinting fills in the rest afterwards.
         private static Device ParseMdns(byte[] data, IPEndPoint from)
         {
-            string ascii = AsciiOf(data);
-            if (ascii.IndexOf("local", StringComparison.OrdinalIgnoreCase) < 0) return null;  // not an mDNS record
+            var m = Probes.ParseMdns(data);
+            if (m == null) return null;
             var d = new Device { Source = "mDNS", Ip = from.Address.ToString() };
-            d.Brand = BrandFromHint(ascii.ToLowerInvariant());
-            var h = Regex.Match(ascii, @"([A-Za-z0-9][A-Za-z0-9\-]{1,62})\.local", RegexOptions.IgnoreCase);
-            if (h.Success)
-            {
-                string host = h.Groups[1].Value;
-                if (!host.StartsWith("_")) d.Name = host;   // skip service labels like _http
-            }
+            string all = (m.Text + " " + string.Join(" ", m.Services.ToArray())).ToLowerInvariant();
+            d.Brand = BrandFromHint(all);
+            string host = m.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ? m.Host.Substring(0, m.Host.Length - 6) : m.Host;
+            d.Name = m.Friendly != "" ? m.Friendly : m.Instance != "" ? m.Instance : host;
+            d.Model = m.Model;
+            d.Info = string.Join(" ", m.Services.ToArray()) + " " + m.Instance + " " + m.Model + " " + host;
+            if (d.Name == "" && d.Model == "" && m.Services.Count == 0) return null;
             return d;
         }
 
@@ -465,6 +477,9 @@ namespace CamFinder
             var d = new Device { Source = "SSDP", Ip = from != null ? from.Address.ToString() : "" };
             var loc = Regex.Match(t, @"LOCATION:\s*https?://([0-9]{1,3}(?:\.[0-9]{1,3}){3})", RegexOptions.IgnoreCase);
             if (loc.Success) d.Ip = loc.Groups[1].Value;
+            var full = Regex.Match(t, @"^LOCATION:\s*(\S+)", RegexOptions.IgnoreCase | RegexOptions.Multiline);
+            if (full.Success) d.UpnpLocation = full.Groups[1].Value.Trim();
+            d.Info = HeaderVal(t, "SERVER") + " " + HeaderVal(t, "ST");
             string hint = (HeaderVal(t, "SERVER") + " " + HeaderVal(t, "ST") + " " + HeaderVal(t, "USN")).ToLowerInvariant();
             d.Brand = BrandFromHint(hint);
             return d;

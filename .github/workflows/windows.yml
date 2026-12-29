@@ -3,7 +3,7 @@ name: Build Windows app
 on:
   push:
     branches: [ main ]
-    paths: [ 'windows/**', 'app/src/main/assets/i18n/**', '.github/workflows/windows.yml' ]
+    paths: [ 'windows/**', 'app/src/main/assets/i18n/**', 'app/src/main/assets/devicetypes.json', '.github/workflows/windows.yml' ]
   workflow_dispatch:
 
 jobs:
@@ -50,7 +50,7 @@ jobs:
           $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
           & $env:CSC /nologo /target:winexe /platform:anycpu /optimize+ /out:out\TotalCamFinder.exe `
             /win32manifest:windows\src\app.manifest /win32icon:windows\src\app.ico `
-            /resource:windows\src\oui.txt.gz,oui `
+            /resource:windows\src\oui.txt.gz,oui /resource:app\src\main\assets\devicetypes.json,devicetypes `
             /resource:app\src\main\assets\i18n\ro.json,i18n.ro /resource:app\src\main\assets\i18n\ru.json,i18n.ru `
             /resource:app\src\main\assets\i18n\fr.json,i18n.fr /resource:app\src\main\assets\i18n\es.json,i18n.es `
             /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
@@ -60,8 +60,8 @@ jobs:
       - name: Run tests
         shell: pwsh
         run: |
-          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap','Admin','MacChanger','Protocols','Details','L','Settings' | ForEach-Object { "windows\src\$_.cs" }
-          & $env:CSC /nologo /target:exe /out:out\tests.exe /resource:windows\src\oui.txt.gz,oui `
+          $t = 'Device','Discovery','NetUtil','Oui','NativeMethods','Arp','Pcap','Admin','MacChanger','Protocols','Details','L','Settings','Probes','DeviceTypes' | ForEach-Object { "windows\src\$_.cs" }
+          & $env:CSC /nologo /target:exe /out:out\tests.exe /resource:windows\src\oui.txt.gz,oui /resource:app\src\main\assets\devicetypes.json,devicetypes `
             /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll $t windows\test\Tests.cs
           if ($LASTEXITCODE -ne 0) { throw "test compile failed" }
           & out\tests.exe | Tee-Object -FilePath out\tests.txt
@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $src = Get-ChildItem windows\src\*.cs | Where-Object { $_.Name -ne 'Setup.cs' } | ForEach-Object { $_.FullName }
-          & $env:CSC /nologo /target:exe /main:HelperTest /out:out\helpertest.exe /resource:windows\src\oui.txt.gz,oui `
+          & $env:CSC /nologo /target:exe /main:HelperTest /out:out\helpertest.exe /resource:windows\src\oui.txt.gz,oui /resource:app\src\main\assets\devicetypes.json,devicetypes `
             /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Management.dll /r:System.Runtime.Serialization.dll /r:System.Security.dll `
             $src windows\test\HelperTest.cs
           if ($LASTEXITCODE -ne 0) { throw "helper test compile failed" }

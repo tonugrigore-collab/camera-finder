@@ -105,6 +105,51 @@ namespace CamFinder
             return true;
         }
 
+        /// <summary>PROFINET DCP "Identify All": Siemens, Interroll and other PROFINET devices answer with their
+        /// station name, model and IP — on any subnet, because it is plain Ethernet.</summary>
+        public static bool DcpIdentify(LocalNic nic, int seconds, Action<Device> onFound, Action<string> log)
+        {
+            if (nic == null || nic.MacBytes == null || nic.MacBytes.Length < 6 || string.IsNullOrEmpty(nic.Id)) return false;
+            var err = new StringBuilder(2048);
+            IntPtr h;
+            try { h = pcap_open_live("\\Device\\NPF_" + nic.Id, 65536, 1, 100, err); }
+            catch (DllNotFoundException) { return false; }
+            catch (Exception ex) { if (log != null) log("Npcap: " + ex.Message); return false; }
+            if (h == IntPtr.Zero) return false;
+            bool running = true;
+            var rx = new Thread(() =>
+            {
+                IntPtr hdr = IntPtr.Zero, data = IntPtr.Zero;
+                byte[] f = new byte[1600];
+                while (running)
+                {
+                    int rc;
+                    try { rc = pcap_next_ex(h, ref hdr, ref data); } catch { break; }
+                    if (rc == 1 && data != IntPtr.Zero && hdr != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            int cap = Marshal.ReadInt32(hdr, 8);            // pcap_pkthdr.caplen (after 8-byte timeval)
+                            if (cap < 30 || cap > f.Length) continue;
+                            Marshal.Copy(data, f, 0, cap);
+                            var d = Probes.ParseDcp(f, cap);
+                            if (d != null) onFound(d);
+                        }
+                        catch { }
+                    }
+                    else if (rc < 0) break;
+                }
+            }) { IsBackground = true };
+            rx.Start();
+            byte[] q = Probes.BuildDcpIdentify(nic.MacBytes);
+            try { pcap_sendpacket(h, q, q.Length); Thread.Sleep(400); pcap_sendpacket(h, q, q.Length); } catch { }
+            Thread.Sleep(seconds * 1000);
+            running = false;
+            try { rx.Join(1500); } catch { }
+            try { pcap_close(h); } catch { }
+            return true;
+        }
+
         static byte[] BuildArpTemplate(byte[] myMac, byte[] myIp)
         {
             byte[] f = new byte[42];

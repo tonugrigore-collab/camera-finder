@@ -11,7 +11,10 @@ import java.net.Socket
  * SNMP sysDescr read. Mirrors the Windows version so both apps classify devices the same way.
  */
 object Fingerprint {
-    private val tcpPorts = intArrayOf(80, 443, 554, 8000, 37777, 34567, 8899, 9100, 631, 515, 22, 445, 139, 3389, 23, 8080, 21, 5000)
+    private val tcpPorts = intArrayOf(80, 443, 554, 8000, 37777, 34567, 8899, 9100, 631, 515, 22, 445, 139, 3389, 23, 8080, 21, 5000,
+        88, 81, 8081, 85, 7001, 9000, 8888, 8443, 5001, 5900, 102, 502, 44818, 4840, 2222, 1911, 4911, 8009, 8060, 1400, 8001, 8002, 7000, 3001)
+    // Web ports for "Open in browser", most-preferred first (80 wins when it's open).
+    private val webPref = intArrayOf(80, 8080, 88, 81, 8000, 8081, 85, 7001, 9000, 8888, 443)
 
     class Result { val open = HashSet<Int>(); var snmp = "" }
 
@@ -33,36 +36,17 @@ object Fingerprint {
         try { Socket().use { it.connect(InetSocketAddress(ip, port), timeout); true } } catch (_: Exception) { false }
 
     fun inferType(d: Device, r: Result) {
-        val o = r.open
-        val vendor = d.vendor.lowercase()
-        val snmp = r.snmp
-        val s = snmp.lowercase()
-        val cameraProto = d.source.contains("ONVIF") || d.source.contains("SADP") ||
-                d.source.contains("Dahua") || d.source.contains("DVRIP") || d.source.contains("Xiongmai")
-
-        d.type = when {
-            cameraProto || 554 in o || 8000 in o || 37777 in o || 34567 in o || 8899 in o -> "Camera"
-            9100 in o || 631 in o || 515 in o || s.contains("jetdirect") || s.contains("laserjet") || s.contains("printer") -> "Printer"
-            s.contains("switch") || s.contains("router") || s.contains("cisco") || s.contains("mikrotik") ||
-                s.contains("ubiquiti") || s.contains("juniper") || s.contains("aruba") || s.contains("procurve") ||
-                s.contains("netgear") || s.contains("fortinet") || s.contains("edgeos") || s.contains("routeros") -> "Switch/Router"
-            445 in o || 3389 in o || 139 in o -> "Windows PC"
-            22 in o || 5000 in o -> "Linux/NAS"
-            snmp.isNotEmpty() -> "Network device"
-            isPrinterVendor(vendor) -> "Printer"
-            isNetVendor(vendor) -> "Switch/Router"
-            80 in o || 443 in o || 8080 in o -> "Web device"
-            o.isNotEmpty() -> "Host"
-            else -> "?"
-        }
-        if (d.model.isEmpty() && snmp.isNotEmpty()) d.model = trunc(snmp, 48)
+        try { Identify.enrich(d, r) } catch (_: Exception) {}
+        d.type = DeviceTypes.classify(d, r.open, r.snmp.isNotEmpty())
+        if (d.model.isEmpty() && r.snmp.isNotEmpty()) d.model = trunc(r.snmp, 48)
     }
 
-    private fun isPrinterVendor(v: String) =
-        listOf("brother", "lexmark", "kyocera", "ricoh", "epson", "canon", "xerox", "zebra").any { v.contains(it) }
-
-    private fun isNetVendor(v: String) =
-        listOf("cisco", "ubiquiti", "netgear", "aruba", "juniper", "mikrotik", "fortinet", "zyxel", "ruckus", "extreme", "d-link", "tp-link").any { v.contains(it) }
+    /** The web port to open: keep one already learned (ONVIF/SADP), else the first open web port. */
+    fun pickWebPort(open: Set<Int>, current: Int): Int {
+        if (current != 80 && current > 0) return current
+        for (p in webPref) if (p in open) return p
+        return if (current > 0) current else 80
+    }
 
     private fun trunc(s: String, n: Int): String {
         val t = s.replace("\r", " ").replace("\n", " ").trim()
@@ -72,9 +56,11 @@ object Fingerprint {
 
 /** Minimal SNMP v1 GET of sysDescr (1.3.6.1.2.1.1.1.0), community "public". Names switches/printers/routers. */
 object Snmp {
-    fun sysDescr(ip: String, timeout: Int): String {
+    fun sysDescr(ip: String, timeout: Int): String = get(ip, bytes(0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00), timeout)
+    fun sysName(ip: String, timeout: Int): String = get(ip, bytes(0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x05, 0x00), timeout)
+
+    private fun get(ip: String, oid: ByteArray, timeout: Int): String {
         return try {
-            val oid = bytes(0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00)
             val req = buildGet("public", oid)
             DatagramSocket().use { u ->
                 u.soTimeout = timeout

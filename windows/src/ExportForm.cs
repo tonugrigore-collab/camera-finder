@@ -411,7 +411,7 @@ namespace CamFinder
                 case "IP": return d.Ip;
                 case "Vendor (from MAC)": return d.Vendor;
                 case "Brand": return d.Brand;
-                case "Type": return d.Type;
+                case "Type": return L.T(d.Type);
                 case "Model": return d.Model;
                 case "Heads": return d.Heads > 0 ? d.Heads.ToString(CultureInfo.InvariantCulture) : "";
                 case "Serial": return d.Serial;

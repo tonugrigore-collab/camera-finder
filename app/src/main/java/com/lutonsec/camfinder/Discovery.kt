@@ -71,7 +71,10 @@ object Discovery {
     // responder answer. The QU bit (top bit of QCLASS) also asks devices to unicast the reply to our source
     // port, so we catch it even without binding :5353.
     fun buildMdnsProbe(): ByteArray {
-        val svcs = listOf("_axis-video._tcp.local", "_rtsp._tcp.local", "_http._tcp.local", "_services._dns-sd._udp.local")
+        val svcs = listOf("_axis-video._tcp.local", "_rtsp._tcp.local", "_http._tcp.local", "_services._dns-sd._udp.local",
+            "_ipp._tcp.local", "_printer._tcp.local", "_pdl-datastream._tcp.local", "_googlecast._tcp.local",
+            "_airplay._tcp.local", "_raop._tcp.local", "_smb._tcp.local", "_workstation._tcp.local",
+            "_device-info._tcp.local", "_hap._tcp.local", "_afpovertcp._tcp.local", "_spotify-connect._tcp.local")
         val b = ArrayList<Byte>()
         fun add(vararg xs: Int) { for (x in xs) b.add(x.toByte()) }
         add(0, 0, 0, 0, 0, svcs.size, 0, 0, 0, 0, 0, 0)   // ID, flags, QDCOUNT, AN/NS/AR
@@ -125,7 +128,8 @@ object Discovery {
         val dvrip = makeBroadcast(5050, log)
         val xm = makeBroadcast(34569, log)
         val mdns = makeMulticast(5353, MCAST_MDNS, nics, log)   // Bonjour replies come back to :5353
-        for (s in listOf(sadp, dhip, dvrip, xm, mdns)) if (s != null) { sockets.add(s); spawnReader(s) }
+        val bacnet = makeBroadcast(47808, log)                    // BACnet I-Am is often broadcast to :47808
+        for (s in listOf(sadp, dhip, dvrip, xm, mdns, bacnet)) if (s != null) { sockets.add(s); spawnReader(s) }
 
         // Per-NIC ephemeral sender/receiver (ONVIF + unicast replies to the source port).
         val senders = ArrayList<DatagramSocket>()
@@ -142,6 +146,7 @@ object Discovery {
         val onvif = buildOnvifProbe(); val sadpP = buildSadpProbe()
         val dhipP = buildDahuaDhipProbe(); val dvripP = buildDahuaDvripProbe(); val xmP = buildXiongmaiProbe()
         val mdnsP = buildMdnsProbe(); val ssdpP = buildSsdpProbe()
+        val bacP = Probes.buildBacnetWhoIs(); val eipP = Probes.buildEipListIdentity()
 
         fun send(s: DatagramSocket?, data: ByteArray, ip: String, port: Int) {
             if (s == null) return
@@ -163,12 +168,16 @@ object Discovery {
                     send(s, xmP, bc, 34569)
                     send(s, mdnsP, MCAST_MDNS, 5353)    // Bonjour (catches unconfigured Axis etc.)
                     send(s, ssdpP, MCAST_WS, 1900)      // SSDP / UPnP M-SEARCH
+                    send(s, bacP, bc, 47808)             // BACnet Who-Is (building control)
+                    send(s, eipP, bc, 44818)             // EtherNet/IP List Identity (PLCs)
+                    send(s, eipP, "255.255.255.255", 44818)
                 }
             }
             send(sadp, sadpP, MCAST_WS, 37020)
             send(dhip, dhipP, MCAST_DAHUA, 37810)
             send(dhip, dhipP, "255.255.255.255", 37810)
             send(mdns, mdnsP, MCAST_MDNS, 5353)
+            for (nic in nics) send(bacnet, bacP, NetUtil.broadcast(nic), 47808)
         }
 
         log("sending probes on ${nics.size} interface(s)...")
@@ -211,6 +220,8 @@ object Discovery {
             // source address IS the camera, so these surface a device even when nothing else answers.
             if (fromPort == 5353) return parseMdns(data, fromIp)
             if (fromPort == 1900) return parseSsdp(String(data, StandardCharsets.US_ASCII), fromIp)
+            if (fromPort == 47808) return Probes.parseBacnetIAm(data, fromIp)
+            if (fromPort == 44818) return Probes.parseEip(data, fromIp)
             if (data.size > 12 && data[0] == 'H'.code.toByte() && data[1] == 'T'.code.toByte() &&
                 data[2] == 'T'.code.toByte() && data[3] == 'P'.code.toByte()) {
                 val t = String(data, StandardCharsets.US_ASCII)   // SSDP reply from a non-standard source port
@@ -314,14 +325,14 @@ object Discovery {
     // mDNS/Bonjour reply: the camera is the source address. Read the printable DNS labels for a brand hint
     // and a hostname (e.g. "axis-b8a44f1c2d3e.local"); fingerprinting fills in the rest afterwards.
     private fun parseMdns(data: ByteArray, fromIp: String): Device? {
-        val ascii = asciiOf(data)
-        if (!ascii.contains("local", true)) return null          // not an mDNS record
+        val m = Probes.parseMdns(data) ?: return null
         val d = Device(); d.source = "mDNS"; d.ip = fromIp
-        d.brand = brandFromHint(ascii.lowercase())
-        Regex("([A-Za-z0-9][A-Za-z0-9\\-]{1,62})\\.local", RegexOption.IGNORE_CASE).find(ascii)?.let {
-            val host = it.groupValues[1]
-            if (!host.startsWith("_")) d.name = host             // skip service labels like _http
-        }
+        d.brand = brandFromHint((m.text + " " + m.services.joinToString(" ")).lowercase())
+        val host = if (m.host.endsWith(".local", true)) m.host.dropLast(6) else m.host
+        d.name = m.friendly.ifEmpty { m.instance.ifEmpty { host } }
+        d.model = m.model
+        d.info = m.services.joinToString(" ") + " " + m.instance + " " + m.model + " " + host
+        if (d.name.isEmpty() && d.model.isEmpty() && m.services.isEmpty()) return null
         return d
     }
 
@@ -330,6 +341,8 @@ object Discovery {
         val d = Device(); d.source = "SSDP"; d.ip = fromIp
         Regex("LOCATION:\\s*https?://([0-9]{1,3}(?:\\.[0-9]{1,3}){3})", RegexOption.IGNORE_CASE).find(t)
             ?.let { d.ip = it.groupValues[1] }
+        Regex("^LOCATION:\\s*(\\S+)", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).find(t)?.let { d.upnpLocation = it.groupValues[1].trim() }
+        d.info = headerVal(t, "SERVER") + " " + headerVal(t, "ST")
         val hint = (headerVal(t, "SERVER") + " " + headerVal(t, "ST") + " " + headerVal(t, "USN")).lowercase()
         d.brand = brandFromHint(hint)
         return d

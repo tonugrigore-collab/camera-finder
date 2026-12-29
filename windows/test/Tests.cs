@@ -8,6 +8,20 @@ class Tests
     static int _fail = 0;
     static void Check(string name, bool ok) { Console.WriteLine((ok ? "  ok   " : "  FAIL ") + name); if (!ok) _fail++; }
 
+    static byte[] DnsName(string n)
+    {
+        var b = new System.Collections.Generic.List<byte>();
+        // labels split on "." except inside the instance (which has no dots here)
+        foreach (var l in n.Split('.')) { b.Add((byte)l.Length); b.AddRange(System.Text.Encoding.UTF8.GetBytes(l)); }
+        b.Add(0); return b.ToArray();
+    }
+    static void DnsRec(System.Collections.Generic.List<byte> m, string name, int type, byte[] rdata)
+    {
+        m.AddRange(DnsName(name));
+        m.AddRange(new byte[] { 0, (byte)type, 0x80, 1, 0, 0, 0, 120, (byte)(rdata.Length >> 8), (byte)rdata.Length });
+        m.AddRange(rdata);
+    }
+
     static int Main()
     {
         Console.WriteLine("TotalCamFinder core tests");
@@ -62,6 +76,67 @@ class Tests
         Check("ONVIF probe is WS-Discovery Probe", onvif.Contains("Probe") && onvif.Contains("discovery"));
         string sadp = Discovery.BuildSadpProbe();
         Check("SADP probe is inquiry XML", sadp.Contains("<Probe>") && sadp.Contains("inquiry"));
+
+
+        // ---- other devices: BACnet, EtherNet/IP, PROFINET, Bonjour, NetBIOS, device types ----
+        byte[] iam = { 0x81, 0x0B, 0x00, 0x14, 0x01, 0x00, 0x10, 0x00, 0xC4, 0x02, 0x00, 0x30, 0x39, 0x22, 0x05, 0xC4, 0x91, 0x00, 0x21, 0x05 };
+        var bd = Probes.ParseBacnetIAm(iam, "10.0.0.5");
+        Check("BACnet I-Am -> device 12345, Johnson Controls", bd != null && bd.Name == "BACnet device 12345" && bd.Brand == "Johnson Controls" && bd.Type == "Building control");
+        Check("BACnet Who-Is is 12 bytes", Probes.BuildBacnetWhoIs().Length == 12);
+
+        var eip = new System.Collections.Generic.List<byte>();
+        eip.AddRange(new byte[] { 0x63, 0x00, 0x30, 0x00 }); eip.AddRange(new byte[20]);
+        eip.AddRange(new byte[] { 0x01, 0x00, 0x0C, 0x00, 0x2C, 0x00, 0x01, 0x00 });
+        eip.AddRange(new byte[] { 0x00, 0x02, 0xAF, 0x12, 192, 168, 1, 10, 0, 0, 0, 0, 0, 0, 0, 0 });
+        eip.AddRange(new byte[] { 0x01, 0x00, 0x0E, 0x00, 0x36, 0x00, 0x14, 0x0B, 0x60, 0x00, 0x78, 0x56, 0x34, 0x12 });
+        string pn = "1769-L33ER/A LOGIX5333ER"; eip.Add((byte)pn.Length); eip.AddRange(System.Text.Encoding.ASCII.GetBytes(pn)); eip.Add(3);
+        var ed = Probes.ParseEip(eip.ToArray(), "192.168.1.10");
+        Check("EtherNet/IP identity -> Allen-Bradley PLC", ed != null && ed.Model == pn && ed.Brand == "Allen-Bradley" && ed.Ip == "192.168.1.10" && ed.Serial == "12345678");
+
+        var dcp = new System.Collections.Generic.List<byte>();
+        dcp.AddRange(new byte[] { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x00, 0x1B, 0x1B, 0x11, 0x22, 0x33, 0x88, 0x92, 0xFE, 0xFF, 0x05, 0x01, 0x54, 0x43, 0x46, 0x01, 0x00, 0x00, 0x00, 48 });
+        dcp.AddRange(new byte[] { 0x02, 0x01, 0x00, 11, 0x00, 0x00 }); dcp.AddRange(System.Text.Encoding.ASCII.GetBytes("Interroll")); dcp.Add(0);
+        dcp.AddRange(new byte[] { 0x02, 0x02, 0x00, 10, 0x00, 0x00 }); dcp.AddRange(System.Text.Encoding.ASCII.GetBytes("c8-mc-01"));
+        dcp.AddRange(new byte[] { 0x01, 0x02, 0x00, 14, 0x00, 0x01, 192, 168, 0, 10, 255, 255, 255, 0, 192, 168, 0, 1 });
+        var dd = Probes.ParseDcp(dcp.ToArray(), dcp.Count);
+        Check("PROFINET DCP -> name, model, IP", dd != null && dd.Name == "c8-mc-01" && dd.Model == "Interroll" && dd.Ip == "192.168.0.10" && dd.Mask == "255.255.255.0" && dd.Gateway == "192.168.0.1" && dd.Mac == "00:1B:1B:11:22:33");
+        byte[] dq = Probes.BuildDcpIdentify(new byte[] { 2, 0, 0, 0, 0, 1 });
+        Check("DCP identify frame", dq.Length == 60 && dq[12] == 0x88 && dq[13] == 0x92 && dq[14] == 0xFE && dq[15] == 0xFE);
+
+        var md = new System.Collections.Generic.List<byte>();
+        md.AddRange(new byte[] { 0, 0, 0x84, 0x00, 0, 0, 0, 1, 0, 0, 0, 2 });
+        string inst = "Brother HL-L2350DW series._ipp._tcp.local";
+        DnsRec(md, "_ipp._tcp.local", 12, DnsName(inst));
+        var srv = new System.Collections.Generic.List<byte> { 0, 0, 0, 0, 0x02, 0x77 }; srv.AddRange(DnsName("BRW1234.local"));
+        DnsRec(md, inst, 33, srv.ToArray());
+        var txt = new System.Collections.Generic.List<byte>();
+        foreach (var kv in new[] { "ty=Brother HL-L2350DW series", "rp=ipp/print" }) { txt.Add((byte)kv.Length); txt.AddRange(System.Text.Encoding.ASCII.GetBytes(kv)); }
+        DnsRec(md, inst, 16, txt.ToArray());
+        var mi = Probes.ParseMdns(md.ToArray());
+        Check("Bonjour printer -> name, host, model, service", mi != null && mi.Instance == "Brother HL-L2350DW series" && mi.Host == "BRW1234.local" && mi.Model == "Brother HL-L2350DW series" && mi.Services.Contains("_ipp._tcp"));
+
+        var nb = new System.Collections.Generic.List<byte> { 0x13, 0x37, 0x84, 0x00, 0, 0, 0, 1, 0, 0, 0, 0, 0x20 };
+        for (int k = 0; k < 32; k++) nb.Add(0x41);
+        nb.AddRange(new byte[] { 0, 0, 0x21, 0, 1, 0, 0, 0, 0, 0, 37, 2 });
+        nb.AddRange(System.Text.Encoding.ASCII.GetBytes("WORKGROUP      ")); nb.AddRange(new byte[] { 0x00, 0x84, 0x00 });
+        nb.AddRange(System.Text.Encoding.ASCII.GetBytes("OFFICE-PC      ")); nb.AddRange(new byte[] { 0x00, 0x04, 0x00 });
+        Check("NetBIOS status -> computer name", Probes.ParseNetbiosStatus(nb.ToArray()) == "OFFICE-PC");
+        Check("NetBIOS query is 50 bytes", Probes.BuildNetbiosStatus().Length == 50);
+
+        Check("device rules loaded", DeviceTypes.Rules.Count > 30);
+        Func<Device, int[], string> ty = (dv, ports) => DeviceTypes.Classify(dv, ports, false);
+        Check("Kostal MAC (Interroll MultiControl) -> PLC/Industrial", ty(new Device { Vendor = "Kostal Industrie Elektrik GmbH" }, new int[0]) == "PLC/Industrial");
+        Check("Hikvision DS-K2604T -> Access control", ty(new Device { Source = "SADP", Model = "DS-K2604T" }, new int[0]) == "Access control");
+        Check("Hikvision DS-KD8003 -> Intercom", ty(new Device { Source = "SADP", Model = "DS-KD8003-IME1" }, new int[0]) == "Intercom");
+        Check("Hikvision DS-7608NI -> NVR/DVR", ty(new Device { Source = "SADP", Model = "DS-7608NI-K2" }, new int[0]) == "NVR/DVR");
+        Check("Hikvision DS-2CD -> Camera", ty(new Device { Source = "SADP", Model = "DS-2CD2143G2-I" }, new int[0]) == "Camera");
+        Check("Kantech KT-400 web page -> Access control", ty(new Device { Info = "title Kantech KT-400" }, new[] { 80 }) == "Access control");
+        Check("Brother + 9100 -> Printer", ty(new Device { Vendor = "Brother Industries, Ltd." }, new[] { 80, 9100 }) == "Printer");
+        Check("Chromecast port -> TV/Media", ty(new Device { }, new[] { 8009 }) == "TV/Media");
+        Check("private MAC -> phone/laptop", ty(new Device { Mac = "DA:A1:19:00:00:01" }, new int[0]) == "Phone/laptop (private MAC)");
+        Check("SMB port -> Computer", ty(new Device { }, new[] { 445 }) == "Computer");
+        Check("FAAC MAC -> Gate/Barrier", ty(new Device { Vendor = "FAAC S.p.A." }, new[] { 80 }) == "Gate/Barrier");
+        Check("Model ARC from a non-camera maker is not an alarm panel", ty(new Device { Model = "ARC-1000", Vendor = "Cisco Systems" }, new int[0]) == "Network (switch/router/Wi-Fi)");
 
         Console.WriteLine(_fail == 0 ? "ALL PASS" : (_fail + " FAILED"));
         return _fail == 0 ? 0 : 1;

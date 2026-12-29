@@ -15,7 +15,9 @@ class Device {
     var onvifXAddr = ""
     var activated = true // Hikvision: false = needs activation
     var source = ""      // ONVIF / SADP / Dahua / DVRIP / Xiongmai / ARP
-    var type = ""        // Camera / Printer / Switch-Router / PC / NAS — from fingerprinting
+    var type = ""        // Camera / Printer / Access control / … — DeviceTypes rules (devicetypes.json)
+    var info = ""        // what the device told us about itself (web title, UPnP, SNMP, Bonjour) — for the type rules
+    var upnpLocation = "" // UPnP description URL from the SSDP reply
 
     // Identity is the IP: every kept device has one, and it stays constant as later passes fill in the MAC —
     // so a camera first seen MAC-less (ONVIF, mDNS, SSDP) and later MAC-resolved updates its existing row
@@ -35,6 +37,8 @@ class Device {
         if (mask.isEmpty()) mask = o.mask
         if (gateway.isEmpty()) gateway = o.gateway
         if (onvifXAddr.isEmpty()) onvifXAddr = o.onvifXAddr
+        if (upnpLocation.isEmpty()) upnpLocation = o.upnpLocation
+        if (o.info.isNotEmpty() && !info.contains(o.info)) info = "$info ${o.info}".trim()
         if (!o.activated) activated = false
         if (o.source.isNotEmpty() && (source.isEmpty() || !source.contains(o.source)))
             source = if (source.isEmpty()) o.source else "$source+${o.source}"

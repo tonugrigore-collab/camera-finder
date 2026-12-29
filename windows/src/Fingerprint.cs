@@ -14,7 +14,8 @@ namespace CamFinder
     /// </summary>
     public static class Fingerprint
     {
-        static readonly int[] TcpPorts = { 80, 443, 554, 8000, 37777, 34567, 8899, 9100, 631, 515, 22, 445, 139, 3389, 23, 8080, 21, 5000, 88, 81, 8081, 85, 7001, 9000, 8888 };
+        static readonly int[] TcpPorts = { 80, 443, 554, 8000, 37777, 34567, 8899, 9100, 631, 515, 22, 445, 139, 3389, 23, 8080, 21, 5000, 88, 81, 8081, 85, 7001, 9000, 8888,
+                                            8443, 5001, 5900, 102, 502, 44818, 4840, 2222, 1911, 4911, 8009, 8060, 1400, 8001, 8002, 7000, 3001 };
         // Web ports for "Open in Browser", most-preferred first (80 wins when it's open).
         static readonly int[] WebPref = { 80, 8080, 88, 81, 8000, 8081, 85, 7001, 9000, 8888, 443 };
 
@@ -53,40 +54,11 @@ namespace CamFinder
 
         public static void InferType(Device d, Result r)
         {
-            var o = r.Open;
-            string vendor = (d.Vendor ?? "").ToLowerInvariant();
             string snmp = r.Snmp ?? "";
-            string s = snmp.ToLowerInvariant();
-
-            bool cameraProto = d.Source != null && (d.Source.Contains("ONVIF") || d.Source.Contains("SADP") ||
-                                d.Source.Contains("Dahua") || d.Source.Contains("DVRIP") || d.Source.Contains("Xiongmai"));
-
-            if (cameraProto || o.Contains(554) || o.Contains(8000) || o.Contains(37777) || o.Contains(34567) || o.Contains(8899))
-                d.Type = "Camera";
-            else if (o.Contains(9100) || o.Contains(631) || o.Contains(515) || s.Contains("jetdirect") || s.Contains("laserjet") || s.Contains("printer"))
-                d.Type = "Printer";
-            else if (s.Contains("switch") || s.Contains("router") || s.Contains("cisco") || s.Contains("mikrotik") ||
-                     s.Contains("ubiquiti") || s.Contains("juniper") || s.Contains("aruba") || s.Contains("procurve") ||
-                     s.Contains("netgear") || s.Contains("fortinet") || s.Contains("edgeos") || s.Contains("routeros"))
-                d.Type = "Switch/Router";
-            else if (o.Contains(445) || o.Contains(3389) || o.Contains(139))
-                d.Type = "Windows PC";
-            else if (o.Contains(22) || o.Contains(5000))
-                d.Type = "Linux/NAS";
-            else if (snmp.Length > 0)
-                d.Type = "Network device";
-            else if (IsPrinterVendor(vendor))
-                d.Type = "Printer";
-            else if (IsNetVendor(vendor))
-                d.Type = "Switch/Router";
-            else if (o.Contains(80) || o.Contains(443) || o.Contains(8080))
-                d.Type = "Web device";
-            else
-                d.Type = o.Count > 0 ? "Host" : "?";
-
+            try { Identify.Enrich(d, r); } catch { }
+            d.Type = DeviceTypes.Classify(d, r.Open, snmp.Length > 0);
             if (string.IsNullOrEmpty(d.Model) && snmp.Length > 0) d.Model = Trunc(snmp, 48);
-
-            d.HttpPort = PickWebPort(o, d.HttpPort);   // so the Port column + Open in Browser use the real web port
+            d.HttpPort = PickWebPort(r.Open, d.HttpPort);   // so the Port column + Open in Browser use the real web port
         }
 
         /// <summary>Choose the web port to open: keep one already learned via ONVIF/SADP, else the first open
@@ -98,26 +70,19 @@ namespace CamFinder
             return current > 0 ? current : 80;
         }
 
-        static bool IsPrinterVendor(string v) =>
-            v.Contains("brother") || v.Contains("lexmark") || v.Contains("kyocera") || v.Contains("ricoh") ||
-            v.Contains("epson") || v.Contains("canon") || v.Contains("xerox") || v.Contains("zebra");
-
-        static bool IsNetVendor(string v) =>
-            v.Contains("cisco") || v.Contains("ubiquiti") || v.Contains("netgear") || v.Contains("aruba") ||
-            v.Contains("juniper") || v.Contains("mikrotik") || v.Contains("fortinet") || v.Contains("zyxel") ||
-            v.Contains("ruckus") || v.Contains("extreme") || v.Contains("d-link") || v.Contains("tp-link");
-
         static string Trunc(string s, int n) { s = s.Replace("\r", " ").Replace("\n", " ").Trim(); return s.Length <= n ? s : s.Substring(0, n) + "…"; }
     }
 
     /// <summary>Minimal SNMP v1 GET of sysDescr (1.3.6.1.2.1.1.1.0), community "public". Names switches/printers/routers.</summary>
-    static class Snmp
+    public static class Snmp
     {
-        public static string SysDescr(string ip, int timeout)
+        public static string SysDescr(string ip, int timeout) { return Get(ip, new byte[] { 0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00 }, timeout); } // 1.3.6.1.2.1.1.1.0
+        public static string SysName(string ip, int timeout) { return Get(ip, new byte[] { 0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x05, 0x00 }, timeout); }  // 1.3.6.1.2.1.1.5.0
+
+        static string Get(string ip, byte[] oid, int timeout)
         {
             try
             {
-                byte[] oid = { 0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00 }; // 1.3.6.1.2.1.1.1.0
                 byte[] req = BuildGet("public", oid);
                 using (var u = new UdpClient())
                 {

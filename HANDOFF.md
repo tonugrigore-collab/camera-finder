@@ -67,3 +67,8 @@ Finds IP cameras of every brand on the network and names the maker. Shows and ch
 - Demo videos in Website\: TotalCamFinder-demo.mp4 (EN, Windows scene moved to the end) and totalcamfinder-{ro,ru,fr,es}.mp4 + .srt; captions in TotalCamFinder-demo-captions.md. Status.md there is kept current.
 - Recording: branch demo-i18n (.github/demo/record.sh), output branch demo-out-i18n. Windows build now also runs when i18n files change.
 - Microsoft: 3.0.1.0 still "In certification" (Dec 24, 00:55). Waiting on Grigore to test 3.1.0 and say whether to send it to the stores.
+
+## Update Dec 29, 2026 — 3.2.0 in testing (all devices)
+- 3.2.0 (Android build 15, Windows 3.2.0.0): finds and names every network device. Shared rules: app/src/main/assets/devicetypes.json (Windows embeds it as resource "devicetypes"). New code: Probes (BACnet Who-Is, EtherNet/IP List Identity, PROFINET DCP via Npcap on Windows, real mDNS reader, NetBIOS), Identify (web title, UPnP description, SNMP sysName), DeviceTypes. Android: deep sweep keeps hosts that answer ping/ports when the ARP table can't be read (no root); IPv6 answers ignored.
+- 3.1.0 source is kept on branch release-3.1.0 (the signed 3.1.0 AAB is on Grigore's PC). Emulator scan test: branch scan-test -> scan-out.
+- Test files on Grigore's PC: TotalCamFinder-3.2.0-tester.apk, TotalCamFinder-3.2.0-Setup.exe.

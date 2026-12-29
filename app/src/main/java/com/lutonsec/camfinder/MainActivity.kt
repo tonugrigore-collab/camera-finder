@@ -171,6 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun upsert(d: Device) {
         if (d.ip.isEmpty()) return
+        if (d.ip.contains(':')) return           // IPv6 link-local answers (often this phone itself) — the list is IPv4
         if (localIps.contains(d.ip)) return      // skip this device (the tester) itself
         synchronized(lock) {
             val existing = devices[d.key]
